@@ -1,1 +1,215 @@
 @import "tailwindcss";
+
+/* Design system "Graded" — tokens from docs/design/DESIGN_SYSTEM.md §2. Named by meaning. */
+@theme {
+  --font-sans: "Archivo Variable", ui-sans-serif, system-ui, sans-serif;
+
+  /* surfaces & ink */
+  --color-canvas: #eceff3;
+  --color-surface: #ffffff;
+  --color-sunken: #f5f7fa;
+  --color-ink: #172131;
+  --color-ink-hover: #2b3a52;
+  --color-ink-2: #4a5568;
+  --color-ink-3: #5f6b7c;
+  --color-line: #d4dae2;
+  --color-line-strong: #8a95a5;
+
+  /* money semantics */
+  --color-kept: #0a6b4a;
+  --color-kept-soft: #e6f4ee;
+  --color-consignor: #2f55c8;
+  --color-consignor-soft: #e9eefb;
+  --color-negative: #b3261e;
+  --color-negative-soft: #fcecea;
+  --color-fee: #7a8699;
+  --color-warning: #8a5a00;
+  --color-warning-soft: #fdf3d8;
+
+  /* type scale */
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-table: 0.9375rem;
+  --text-table--line-height: 1.375rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.625rem;
+  --text-xl: 1.375rem;
+  --text-xl--line-height: 1.75rem;
+  --text-2xl: 1.75rem;
+  --text-2xl--line-height: 2.125rem;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 2.5rem;
+  --text-4xl: 3rem;
+  --text-4xl--line-height: 3.125rem;
+  --text-5xl: 4.75rem;
+  --text-5xl--line-height: 4.5rem;
+
+  /* radii by hierarchy */
+  --radius-xs: 2px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+
+  /* elevation: floating layers only */
+  --shadow-float: 0 1px 2px rgb(23 33 49 / 0.08), 0 8px 24px rgb(23 33 49 / 0.12);
+  --shadow-drag: 0 2px 4px rgb(23 33 49 / 0.1), 0 16px 32px rgb(23 33 49 / 0.16);
+
+  /* motion */
+  --ease-out: cubic-bezier(0.25, 1, 0.5, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
+  --motion-tally: 420ms;
+  --motion-hero: 2400ms;
+}
+
+/* Type roles — the width axis is the brand's typographic gesture. */
+@utility type-display {
+  font-stretch: 125%;
+  font-weight: 780;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+@utility type-heading {
+  font-stretch: 112%;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+@utility type-ui {
+  font-stretch: 100%;
+  font-weight: 450;
+}
+@utility type-label {
+  font-stretch: 100%;
+  font-weight: 550;
+}
+@utility type-figure {
+  font-stretch: 100%;
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+@utility type-figure-lg {
+  font-stretch: 112%;
+  font-weight: 720;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+@utility type-dense {
+  font-stretch: 88%;
+  font-weight: 450;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+}
+/* Order IDs: tabular + slashed zero so O and 0 can't be confused */
+@utility order-id {
+  font-variant-numeric: tabular-nums slashed-zero;
+  font-feature-settings: "tnum" 1, "zero" 1;
+}
+/* 45° hatch for estimated fee bars (same hue as fee) */
+@utility hatch-fee {
+  background-color: var(--color-surface);
+  background-image: repeating-linear-gradient(
+    -45deg,
+    var(--color-fee) 0 3px,
+    transparent 3px 6px
+  );
+  box-shadow: inset 0 0 0 1px var(--color-fee);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+    color-scheme: light;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-feature-settings: "tnum" 0;
+    font-weight: 450;
+    font-stretch: 100%;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--color-ink);
+    outline-offset: 2px;
+  }
+  :where(button, [role="button"]) {
+    cursor: pointer;
+  }
+  :where(button:disabled, [aria-disabled="true"]) {
+    cursor: not-allowed;
+  }
+  ::selection {
+    background: var(--color-consignor-soft);
+    color: var(--color-ink);
+  }
+  input[type="number"]::-webkit-inner-spin-button,
+  input[type="number"]::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+  }
+}
+
+/* Touch targets: 44px on coarse pointers */
+@media (pointer: coarse) {
+  .touch-target {
+    min-height: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.99);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media print {
+  body {
+    background: #fff;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-avoid-break {
+    break-inside: avoid;
+  }
+}
