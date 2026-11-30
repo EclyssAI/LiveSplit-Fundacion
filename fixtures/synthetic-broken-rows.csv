@@ -1,0 +1,8 @@
+Order ID,Date,Item,Sold Price,Commission,Status
+BRK-1,11/05/2026,Good row,$25.00,$2.00,Completed
+,11/05/2026,Missing order id,$10.00,$0.80,Completed
+BRK-3,11/05/2026,Bad price,ten bucks,$0.80,Completed
+BRK-4,13/45/2026,Bad date,$12.00,$0.96,Completed
+BRK-5,11/06/2026,Weird status,$8.00,$0.64,Lost in space
+BRK-6,11/06/2026,Negative price,-$5.00,$0.00,Completed
+BRK-1,11/05/2026,Good row,$25.00,$2.00,Completed

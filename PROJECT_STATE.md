@@ -1,0 +1,80 @@
+# PROJECT_STATE — LiveSplit (working name)
+
+> Compact shared memory for Claude, Codex and subagents. Update in place; keep < 150 lines.
+> Last update: 2026-11-30 (session 1)
+
+## Current objective
+Deliver a locally runnable prototype + landing page for a Whatnot-seller profit & consignment
+tool. Target status: `PROTOTYPE_READY_FOR_OWNER_REVIEW`. Not production, not commercially validated.
+
+## Approved decisions (owner)
+- Product: Whatnot seller profit / fees / consignment payouts. Market US, en-US UI. Solo operator.
+- Price hypothesis US$9.99/mo; goal US$1k MRR. No real checkout in this phase.
+- Budget R$100 total; no paid tools/APIs/domains without owner approval.
+- Infra later: Vercel + Neon. Prototype: local, browser-only processing, no remote DB.
+
+## Decisions taken in this session (Claude, Product Lead)
+| # | Decision | Why |
+|---|---|---|
+| D1 | Single Next.js app at repo root, engine in `src/core` (no monorepo) | One app; core is framework-free and unit-tested in isolation |
+| D2 | Integer cents + basis points; seller gets rounding remainder | No float drift; split parts always sum to base |
+| D3 | File fees win; estimate only when file has none, labelled "estimated" | Prevents double counting fees |
+| D4 | Cancelled = excluded; refunds deducted; profit "incomplete" while own-item costs missing | Don't present unproven profit as final |
+| D5 | Only mapped columns are kept; buyer/PII columns dropped at import | Data minimisation |
+| D6 | Workspace in localStorage (validated by Zod on load); interest/events to local `.data/*.jsonl` | Zero cost, no remote DB |
+| D7 | TypeScript 6.0.3 (TS 7 has no JS API for Next), Playwright 1.63.0 (matches preinstalled Chromium) | Compatibility |
+| D8 | Codex unavailable (401, no OpenAI credential) → frontend built by a Claude frontend subagent from `docs/handoffs/CODEX_HANDOFF.md`; handoff kept valid for Codex | Owner asked to record block, not simulate |
+
+## Strategic frame (Product Lead decision after Phase 01 — agents must align)
+- **Research verdict:** "Whatnot CSV → profit" is crowded (whatROI $39 Pro + free tier, BreakCount $19.99,
+  Aftershows/SellDeck/LiveSellerOS $9–39). Consignment is the under-served wedge: Backstage requires Pro
+  ($34→$49), live tagging and a card-required trial; whatROI's free consignor tool = one consignor per
+  statement, browser-only. Whatnot has no notion of consignors.
+- **Primary ICP (hypothesis):** US Whatnot card/TCG sellers (sports + Pokémon) who sell items for 1–10
+  consignors (small card shops, mid-volume sellers). Secondary: breakers; vintage/clothing consigners later.
+- **Core job:** "Settle up with every consignor from my Whatnot weekly report — and know what I actually kept."
+- **Differentiators to build & claim (only these are implemented):**
+  1. All consignor statements from one upload (batch), each with a running balance.
+  2. Late refunds (arrive in a later weekly file) attach to the original sale and reduce that consignor's
+     balance automatically (clawback shown as negative balance carried forward).
+  3. Traceable: every statement line = Whatnot Order ID; split rule (gross / after fees / after fees & costs)
+     printed on the statement.
+  4. Ties out: totals reconcile to the report's own TRANSACTION_AMOUNT to the cent when columns exist.
+  5. No extension, no account to try, file processed in the browser; buyer columns dropped.
+- **Working name:** "LiveSplit" conflicts with the well-known open-source speedrun timer (livesplit.org).
+  Keep as codename; brand constant `BRAND_NAME` in `src/lib/brand.ts`; recommend owner evaluate "ShowSplit".
+- **Disclaimer everywhere relevant:** "Independent tool. Not affiliated with or endorsed by Whatnot, Inc."
+  Not accounting/tax advice. Does not move money. No invented testimonials/stats/logos.
+
+## Agents & responsibilities
+| Agent | Role | Status |
+|---|---|---|
+| Claude (main) | Product Lead, architecture, financial engine, contracts, integration, final report | active |
+| Research agent: platform | Whatnot fees, exports, ToS, API | running |
+| Research agent: competitors | Matrix of competitors, pricing, gaps | running |
+| Research agent: customers + name | Pain points, segments, vocabulary, name conflicts | running |
+| Marketing agent (marketing:* skills) | ICP, positioning, pricing, validation, playbook, scripts | pending research |
+| Frontend agent (stand-in for Codex) | Design system, landing, app UI, integration with `src/core` | pending contracts |
+| Auditors (separate agents) | Product/design/functional/technical audit with Playwright evidence | pending build |
+| Codex | Frontend owner per mission | **BLOCKED** (see below) |
+
+## Skills inventory (relevant)
+- `find-skills` installed from vercel-labs/skills (global, ~/.agents/skills) and used for discovery.
+- Local: `frontend-design` (anthropics, same as skills.sh #1 for "frontend design"), `marketing:*`,
+  `design:*` (ux-copy, accessibility-review, design-critique), `engineering:*` (architecture, testing-strategy, code-review), `dataviz`.
+- No extra skills installed (avoid unnecessary installs).
+
+## Environment evidence
+Node 22.23.5, npm 10.9.9, pnpm 10.28, Git ok, Playwright 1.63 + Chromium preinstalled. Repo was empty.
+
+## Done
+- [x] Workspace + deps (0 vulnerabilities, `npm audit`)
+- [x] Financial engine `src/core/*` + unit tests (`tests/unit`)
+
+## Blockers
+- **Codex**: `npx @openai/codex` v0.172.0 installs, `codex exec` → `401 Unauthorized: Missing bearer` (no OpenAI key/login in this cloud container). Requesting a paid API key needs owner approval. Handoff file is ready for Codex to run later.
+- **Real Whatnot CSV**: no authorised real export available; fixtures are SYNTHETIC.
+- Paid marketing connectors (Ahrefs, Similarweb, Canva...) need OAuth → not used; no search-volume numbers claimed.
+
+## Next steps
+See bottom of README / final report.

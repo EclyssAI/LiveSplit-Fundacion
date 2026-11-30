@@ -1,0 +1,201 @@
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import { bpsToPercentString, centsToDecimalString, formatMoney } from "./money";
+import type { ConsignorResult, Ledger, SplitBase } from "./types";
+
+/* ---------------- CSV ---------------- */
+
+/**
+ * Escape one CSV cell. Cells starting with = + - @ TAB CR are prefixed with an apostrophe so
+ * spreadsheets never evaluate them as formulas (CSV/formula injection, OWASP).
+ * Numbers produced by the engine are passed as plain strings and are not prefixed.
+ */
+export function csvCell(value: string | number | null | undefined, opts: { numeric?: boolean } = {}): string {
+  let s = value === null || value === undefined ? "" : String(value);
+  if (!opts.numeric && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  if (/[",\r\n]/.test(s) || s !== s.trim()) s = `"${s.replace(/"/g, '""')}"`;
+  return s;
+}
+
+function toCsv(header: string[], rows: (string | { n: string })[][]): string {
+  const lines = [header.map((h) => csvCell(h)).join(",")];
+  for (const r of rows) lines.push(r.map((c) => (typeof c === "string" ? csvCell(c) : csvCell(c.n, { numeric: true }))).join(","));
+  return lines.join("\r\n") + "\r\n";
+}
+
+const n = (cents: number) => ({ n: centsToDecimalString(cents) });
+
+export function ledgerToCsv(ledger: Ledger, ownerName: (id: string) => string): string {
+  const header = [
+    "Order ID", "Date", "Show", "Item", "SKU", "Status", "Owner",
+    "Sale price", "Refund", "Fees", "Fee source", "Net after fees",
+    "Item cost", "Split base", "Consignor share", "Your profit",
+  ];
+  const rows = ledger.lines.map((r) => [
+    r.line.orderId,
+    r.line.date ?? "",
+    r.line.show ?? "",
+    r.line.title,
+    r.line.sku ?? "",
+    r.excluded ? "cancelled (excluded)" : r.line.status,
+    ownerName(r.owner),
+    n(r.gross),
+    n(r.refund),
+    n(r.fees.total),
+    r.feeSource,
+    n(r.netAfterFees),
+    r.cost === null ? "" : n(r.cost),
+    r.splitBase === null ? "" : n(r.splitBase),
+    n(r.consignorShare),
+    r.sellerProfit === null ? "cost missing" : n(r.sellerProfit),
+  ]);
+  return toCsv(header, rows);
+}
+
+export function statementToCsv(cr: ConsignorResult): string {
+  const header = ["Order ID", "Date", "Show", "Item", "Status", "Sale price", "Refund", "Fees", "Item cost", "Split base", "Share %", "Owed"];
+  const rows: (string | { n: string })[][] = cr.lines.map((r) => [
+    r.line.orderId,
+    r.line.date ?? "",
+    r.line.show ?? "",
+    r.line.title,
+    r.excluded ? "cancelled" : r.line.status,
+    n(r.gross),
+    n(r.refund),
+    n(r.fees.total),
+    n(r.cost ?? 0),
+    n(r.splitBase ?? 0),
+    bpsToPercentString(cr.consignor.rule.consignorBps),
+    n(r.consignorShare),
+  ]);
+  for (const p of cr.payouts) rows.push(["PAYOUT", p.date, "", p.note || "Payout recorded", "", "", "", "", "", "", "", n(-p.amount)]);
+  rows.push(["BALANCE", "", "", "Owed − paid", "", "", "", "", "", "", "", n(cr.balance)]);
+  return toCsv(header, rows);
+}
+
+/* ---------------- PDF ---------------- */
+
+export const BASE_LABELS: Record<SplitBase, string> = {
+  gross: "Sale price minus refunds",
+  after_fees: "Sale price minus refunds and platform fees",
+  after_fees_and_costs: "Sale price minus refunds, platform fees and item costs",
+};
+
+/** pdf-lib standard fonts only encode WinAnsi; strip anything else so generation never throws. */
+export function pdfSafe(text: string): string {
+  return text
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/[–—−]/g, "-")
+    .replace(/[^\x20-\x7E\xA0-\xFF]/gu, "?");
+}
+
+export async function statementToPdf(
+  cr: ConsignorResult,
+  meta: { sellerName: string; generatedAt: string; periodLabel: string },
+): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle(pdfSafe(`Consignment statement - ${cr.consignor.name}`));
+  doc.setProducer("LiveSplit prototype");
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const ink = rgb(0.07, 0.09, 0.1);
+  const muted = rgb(0.38, 0.42, 0.45);
+  const accent = rgb(0.05, 0.45, 0.33);
+
+  let page: PDFPage = doc.addPage([612, 792]);
+  let y = 740;
+  const left = 48;
+  const right = 564;
+  const text = (s: string, x: number, size = 10, f: PDFFont = font, color = ink) =>
+    page.drawText(pdfSafe(s), { x, y, size, font: f, color });
+  const textRight = (s: string, xr: number, size = 10, f: PDFFont = font, color = ink) => {
+    const safe = pdfSafe(s);
+    page.drawText(safe, { x: xr - f.widthOfTextAtSize(safe, size), y, size, font: f, color });
+  };
+  const fit = (s: string, max: number, size = 9) => {
+    let t = pdfSafe(s);
+    while (t.length > 1 && font.widthOfTextAtSize(t, size) > max) t = t.slice(0, -2);
+    return t === pdfSafe(s) ? t : `${t}...`;
+  };
+
+  text("LIVESPLIT", left, 9, bold, accent);
+  textRight(`Generated ${meta.generatedAt}`, right, 9, font, muted);
+  y -= 28;
+  text(`Consignment statement`, left, 20, bold);
+  y -= 22;
+  text(`${cr.consignor.name}  -  from ${meta.sellerName}`, left, 12, font, muted);
+  y -= 16;
+  text(`Period: ${meta.periodLabel}`, left, 10, font, muted);
+  y -= 30;
+
+  const summary: [string, string][] = [
+    ["Items sold", String(cr.itemsSold)],
+    ["Split rule", `${bpsToPercentString(cr.consignor.rule.consignorBps)} of: ${BASE_LABELS[cr.consignor.rule.base]}`],
+    ["Total owed", formatMoney(cr.owed)],
+    ["Already paid", formatMoney(cr.paid)],
+    ["Balance due", formatMoney(cr.balance)],
+  ];
+  for (const [k, v] of summary) {
+    text(k, left, 10, font, muted);
+    text(v, left + 110, 10, k === "Balance due" ? bold : font);
+    y -= 16;
+  }
+  y -= 14;
+
+  const cols = [
+    { label: "Date", x: left, w: 58 },
+    { label: "Item", x: left + 62, w: 190 },
+    { label: "Sale", x: left + 300, right: true },
+    { label: "Refund", x: left + 350, right: true },
+    { label: "Fees", x: left + 400, right: true },
+    { label: "Base", x: left + 455, right: true },
+    { label: "Owed", x: right, right: true },
+  ];
+  const header = () => {
+    for (const c of cols) (c.right ? textRight(c.label, c.x, 8, bold, muted) : text(c.label, c.x, 8, bold, muted));
+    y -= 6;
+    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 0.5, color: muted });
+    y -= 13;
+  };
+  header();
+  for (const r of cr.lines) {
+    if (y < 72) {
+      page = doc.addPage([612, 792]);
+      y = 740;
+      header();
+    }
+    const c = r.excluded ? muted : ink;
+    text(r.line.date ?? "-", cols[0]!.x, 8.5, font, c);
+    text(fit(r.excluded ? `${r.line.title} (cancelled)` : r.line.title, cols[1]!.w!, 8.5), cols[1]!.x, 8.5, font, c);
+    textRight(formatMoney(r.gross), cols[2]!.x, 8.5, font, c);
+    textRight(r.refund ? `-${formatMoney(r.refund)}` : "-", cols[3]!.x, 8.5, font, c);
+    textRight(r.fees.total ? `-${formatMoney(r.fees.total)}` : "-", cols[4]!.x, 8.5, font, c);
+    textRight(formatMoney(r.splitBase ?? 0), cols[5]!.x, 8.5, font, c);
+    textRight(formatMoney(r.consignorShare), cols[6]!.x, 8.5, bold, c);
+    y -= 14;
+  }
+  for (const p of cr.payouts) {
+    if (y < 72) {
+      page = doc.addPage([612, 792]);
+      y = 740;
+    }
+    text(p.date, left, 8.5, font, accent);
+    text(fit(`Payout recorded${p.note ? ` - ${p.note}` : ""}`, 300, 8.5), left + 62, 8.5, font, accent);
+    textRight(`-${formatMoney(p.amount)}`, right, 8.5, bold, accent);
+    y -= 14;
+  }
+  y -= 18;
+  if (y < 90) {
+    page = doc.addPage([612, 792]);
+    y = 740;
+  }
+  const notes = [
+    "Calculated by LiveSplit from the seller's sales report. Amounts are estimates based on the data provided",
+    "and the agreed split rule. This statement is not accounting, tax or legal advice. LiveSplit does not move money.",
+  ];
+  for (const l of notes) {
+    text(l, left, 7.5, font, muted);
+    y -= 11;
+  }
+  return doc.save();
+}

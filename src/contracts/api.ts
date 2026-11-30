@@ -1,0 +1,55 @@
+/**
+ * HTTP contract shared by route handlers (src/app/api/**) and the UI.
+ * Validation happens server-side with these exact schemas; the UI imports the types.
+ */
+import { z } from "zod";
+
+export const PLAN_INTEREST = ["monthly_9_99", "annual_99", "just_curious"] as const;
+export const SELLER_TYPES = ["cards_tcg", "sports_breaks", "vintage_clothing", "sneakers", "coins", "general", "other"] as const;
+
+export const interestRequestSchema = z.object({
+  email: z.email().max(254).transform((e) => e.toLowerCase()),
+  sellerType: z.enum(SELLER_TYPES),
+  consigns: z.enum(["yes", "no", "sometimes"]),
+  plan: z.enum(PLAN_INTEREST),
+  /** honeypot: must be empty */
+  website: z.string().max(0).optional().default(""),
+  source: z.string().max(60).optional(),
+});
+export type InterestRequest = z.input<typeof interestRequestSchema>;
+
+export type InterestResponse = { ok: true; position: number } | { ok: false; error: string };
+
+export const EVENT_NAMES = [
+  "landing_view",
+  "cta_demo_click",
+  "demo_started",
+  "sample_loaded",
+  "csv_uploaded",
+  "mapping_confirmed",
+  "split_rule_changed",
+  "statement_viewed",
+  "export_csv",
+  "export_pdf",
+  "pricing_view",
+  "pricing_cta_click",
+  "interest_submitted",
+] as const;
+export type EventName = (typeof EVENT_NAMES)[number];
+
+export const eventRequestSchema = z.object({
+  name: z.enum(EVENT_NAMES),
+  /** anonymous random id generated in the browser; no personal data */
+  sessionId: z.string().regex(/^[a-z0-9]{8,40}$/),
+  props: z.record(z.string().max(40), z.union([z.string().max(80), z.number(), z.boolean()])).optional(),
+});
+export type EventRequest = z.infer<typeof eventRequestSchema>;
+
+export type EventResponse = { ok: true } | { ok: false; error: string };
+
+export type MetricsResponse = {
+  ok: true;
+  counts: Partial<Record<EventName, number>>;
+  uniqueSessions: Partial<Record<EventName, number>>;
+  interest: { total: number; byPlan: Record<string, number>; bySellerType: Record<string, number>; consigns: Record<string, number> };
+};

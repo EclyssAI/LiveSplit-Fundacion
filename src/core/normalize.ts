@@ -1,0 +1,263 @@
+import { parseMoney, type Cents } from "./money";
+import { FIELD_LABELS } from "./mapping";
+import type { Adjustment, AdjustmentKind, CanonicalField, ColumnMapping, Issue, LineStatus, SaleLine } from "./types";
+
+export interface NormalizeInput {
+  rows: Record<string, string>[];
+  mapping: ColumnMapping;
+  importId: string;
+  /** ids of lines and adjustments already in the workspace (cross-import duplicate detection) */
+  existingIds: ReadonlySet<string>;
+}
+
+export interface NormalizeOutput {
+  lines: SaleLine[];
+  adjustments: Adjustment[];
+  issues: Issue[];
+  stats: { totalRows: number; accepted: number; adjustments: number; duplicates: number; rejected: number };
+}
+
+const STATUS_WORDS: [RegExp, LineStatus][] = [
+  [/partial/i, "partially_refunded"],
+  [/refund/i, "refunded"],
+  [/cancel|void|declin|fail/i, "cancelled"],
+  [/complet|deliver|ship|paid|fulfil|success|sold|transit|label/i, "completed"],
+];
+
+export function parseStatus(raw: string | null): LineStatus {
+  if (!raw) return "completed";
+  for (const [re, status] of STATUS_WORDS) if (re.test(raw)) return status;
+  return "unknown";
+}
+
+/** Row kind from a transaction-type cell (Whatnot weekly report: ORDER_EARNINGS, ORDER_REFUND, TIPS, SHIPPING_CHARGE). */
+export function parseRowKind(raw: string | null): "sale" | AdjustmentKind {
+  if (!raw) return "sale";
+  if (/refund/i.test(raw)) return "refund";
+  if (/tip/i.test(raw)) return "tip";
+  if (/earning|sale|^order$|purchase|sold/i.test(raw)) return "sale";
+  return "other";
+}
+
+/** Accepts ISO dates/datetimes and US MM/DD/YYYY (optionally with time). Returns YYYY-MM-DD. */
+export function parseDate(raw: string | null): string | null | undefined {
+  if (!raw) return null;
+  const s = raw.trim();
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
+  if (m) return validYmd(Number(m[1]), Number(m[2]), Number(m[3]));
+  m = /^(\d{1,2})\/(\d{1,2})\/(\d{2}|\d{4})\b/.exec(s);
+  if (m) {
+    const y = m[3]!.length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
+    return validYmd(y, Number(m[1]), Number(m[2]));
+  }
+  return undefined;
+}
+
+function validYmd(y: number, mo: number, d: number): string | undefined {
+  if (mo < 1 || mo > 12 || d < 1 || d > 31 || y < 2000 || y > 2100) return undefined;
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  if (dt.getUTCMonth() !== mo - 1) return undefined;
+  return `${y}-${String(mo).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+}
+
+/** 53-bit FNV-1a style hash, deterministic in browser and Node. */
+export function hashString(input: string): string {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < input.length; i++) {
+    const c = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 0x01000193);
+    h2 = Math.imul(h2 ^ c, 0x5bd1e995);
+  }
+  const hi = (h2 >>> 0) & 0x1fffff;
+  return (hi * 0x100000000 + (h1 >>> 0)).toString(36);
+}
+
+export function normalizeRows(input: NormalizeInput): NormalizeOutput {
+  const { rows, mapping, importId, existingIds } = input;
+  const issues: Issue[] = [];
+  const lines: SaleLine[] = [];
+  const adjustments: Adjustment[] = [];
+  const occurrences = new Map<string, number>();
+  const rawSeen = new Map<string, number>();
+  let duplicates = 0;
+  let rejected = 0;
+
+  const cell = (row: Record<string, string>, field: CanonicalField): string | null => {
+    const header = mapping[field];
+    if (!header) return null;
+    const v = row[header];
+    return v === undefined || v === "" ? null : v;
+  };
+
+  const fingerprint = (parts: (string | number | null)[]) => {
+    const key = parts.map((p) => (p === null ? "" : String(p))).join("|");
+    const n = (occurrences.get(key) ?? 0) + 1;
+    occurrences.set(key, n);
+    return hashString(`${key}#${n}`);
+  };
+
+  rows.forEach((row, index) => {
+    const rowNo = index + 1;
+    const rowIssues: Issue[] = [];
+    const err = (code: Issue["code"], field: CanonicalField | undefined, message: string) =>
+      rowIssues.push({ code, severity: "error", row: rowNo, ...(field ? { field } : {}), message });
+
+    const money = (field: CanonicalField, opts: { magnitude?: boolean } = {}): Cents | null => {
+      const raw = cell(row, field);
+      const v = parseMoney(raw);
+      if (v === undefined) {
+        err("invalid_money", field, `Row ${rowNo}: "${raw}" in ${FIELD_LABELS[field]} is not a valid amount.`);
+        return null;
+      }
+      if (v === null) return null;
+      return opts.magnitude ? Math.abs(v) : v;
+    };
+
+    const rawType = cell(row, "type");
+    const kind = parseRowKind(rawType);
+    const orderId = cell(row, "orderId");
+    const dateRaw = cell(row, "date");
+    const date = parseDate(dateRaw);
+    if (date === undefined) {
+      rowIssues.push({
+        code: "invalid_date",
+        severity: "warning",
+        row: rowNo,
+        field: "date",
+        message: `Row ${rowNo}: couldn't read the date "${dateRaw}". Kept without a date.`,
+      });
+    }
+    const show = cell(row, "show");
+
+    const rawKey = JSON.stringify(row);
+    const firstSeen = rawSeen.get(rawKey);
+    if (firstSeen === undefined) rawSeen.set(rawKey, rowNo);
+
+    /* ---------- refund / tip / other rows ---------- */
+    if (kind !== "sale") {
+      const net = money("sourceNet");
+      const price = money("itemPrice", { magnitude: true });
+      const refundCol = money("refund", { magnitude: true });
+      if (rowIssues.some((i) => i.severity === "error")) {
+        rejected++;
+        issues.push(...rowIssues);
+        return;
+      }
+      let amount: Cents | null = net;
+      if (amount === null) {
+        if (kind === "refund") amount = refundCol !== null ? -refundCol : price !== null ? -price : null;
+        else if (kind === "tip") amount = price;
+        else amount = money("itemPrice");
+      }
+      if (amount === null) {
+        rejected++;
+        issues.push({
+          code: "missing_amount",
+          severity: "error",
+          row: rowNo,
+          message: `Row ${rowNo}: "${rawType}" row has no amount, so it can't be counted.`,
+        });
+        return;
+      }
+      if (kind === "refund") amount = -Math.abs(amount);
+      const id = `adj_${fingerprint([kind, rawType, orderId, date ?? null, amount, show])}`;
+      if (existingIds.has(id)) {
+        duplicates++;
+        issues.push({ code: "duplicate_in_workspace", severity: "info", row: rowNo, message: `Row ${rowNo} (${rawType}${orderId ? `, order ${orderId}` : ""}) was already imported. Skipped.` });
+        return;
+      }
+      issues.push(...rowIssues);
+      adjustments.push({ id, importId, sourceRow: rowNo, kind, rawType, orderId, date: date ?? null, show, amount });
+      return;
+    }
+
+    /* ---------- sale rows ---------- */
+    if (!orderId) err("missing_required", "orderId", `Row ${rowNo}: Order ID is empty.`);
+    const priceRaw = cell(row, "itemPrice");
+    const itemPrice = money("itemPrice");
+    if (priceRaw === null) err("missing_required", "itemPrice", `Row ${rowNo}: Sale price is empty.`);
+    if (itemPrice !== null && itemPrice < 0) {
+      err("negative_price", "itemPrice", `Row ${rowNo}: Sale price is negative. Refunds belong in a Refund column or a refund row.`);
+    }
+
+    let quantity = 1;
+    const qRaw = cell(row, "quantity");
+    if (qRaw !== null) {
+      const q = Number(qRaw.replace(/,/g, ""));
+      if (!Number.isInteger(q) || q <= 0) {
+        rowIssues.push({ code: "invalid_quantity", severity: "warning", row: rowNo, field: "quantity", message: `Row ${rowNo}: quantity "${qRaw}" isn't a whole number. Using 1.` });
+      } else quantity = q;
+    }
+
+    const shipping = money("shipping", { magnitude: true }) ?? 0;
+    const tax = money("tax", { magnitude: true }) ?? 0;
+    const sellerShipping = money("sellerShipping", { magnitude: true }) ?? 0;
+    const commission = money("commissionFee", { magnitude: true });
+    const processing = money("processingFee", { magnitude: true });
+    const commissionTax = money("commissionTax", { magnitude: true });
+    const processingTax = money("processingTax", { magnitude: true });
+    const other = money("otherFees", { magnitude: true });
+    const total = money("totalFees", { magnitude: true });
+    const refund = money("refund", { magnitude: true }) ?? 0;
+    const fileCost = money("cost", { magnitude: true });
+    const sourceNet = money("sourceNet");
+    const rawStatus = cell(row, "status");
+    const status = parseStatus(rawStatus);
+    if (status === "unknown") {
+      rowIssues.push({ code: "unknown_status", severity: "warning", row: rowNo, field: "status", message: `Row ${rowNo}: status "${rawStatus}" isn't recognised. Counted as a completed sale — please review.` });
+    }
+
+    if (rowIssues.some((i) => i.severity === "error")) {
+      rejected++;
+      issues.push(...rowIssues);
+      return;
+    }
+
+    const title = cell(row, "title") ?? "(untitled item)";
+    const sku = cell(row, "sku");
+    // Fingerprint: business identity of the line + occurrence index for legit repeats in one file.
+    const id = `ln_${fingerprint([orderId, sku, title.toLowerCase(), itemPrice, date ?? null, quantity])}`;
+
+    if (firstSeen !== undefined) {
+      rowIssues.push({ code: "identical_row_in_file", severity: "warning", row: rowNo, lineId: id, message: `Row ${rowNo} is identical to row ${firstSeen}. Kept both (one order can contain identical items) — remove one if it's an export glitch.` });
+    }
+
+    if (existingIds.has(id)) {
+      duplicates++;
+      issues.push({ code: "duplicate_in_workspace", severity: "info", row: rowNo, lineId: id, message: `Row ${rowNo} (order ${orderId}) was already imported. Skipped so it isn't counted twice.` });
+      return;
+    }
+
+    issues.push(...rowIssues);
+    const feeTax = commissionTax === null && processingTax === null ? null : (commissionTax ?? 0) + (processingTax ?? 0);
+    lines.push({
+      id,
+      importId,
+      sourceRow: rowNo,
+      orderId: orderId!,
+      date: date ?? null,
+      show,
+      title,
+      sku,
+      quantity,
+      itemPrice: itemPrice!,
+      shipping,
+      tax,
+      sellerShipping,
+      fileFees: { commission, processing, feeTax, other, total },
+      refund,
+      fileCost,
+      status,
+      rawStatus,
+      sourceNet,
+    });
+  });
+
+  return {
+    lines,
+    adjustments,
+    issues,
+    stats: { totalRows: rows.length, accepted: lines.length, adjustments: adjustments.length, duplicates, rejected },
+  };
+}

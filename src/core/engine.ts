@@ -1,0 +1,450 @@
+import { applyBps, BPS_100, type Cents } from "./money";
+import {
+  SELF_OWNER,
+  type Adjustment,
+  type Consignor,
+  type ConsignorResult,
+  type FeeBreakdown,
+  type FeeModel,
+  type FeeSource,
+  type Issue,
+  type Ledger,
+  type LineResult,
+  type OwnerId,
+  type Reconciliation,
+  type SaleLine,
+  type ShowResult,
+  type SplitRule,
+  type Totals,
+  type Workspace,
+} from "./types";
+
+export const NO_SHOW_LABEL = "Unassigned show";
+
+const ZERO_FEES: FeeBreakdown = { commission: 0, processing: 0, feeTax: 0, other: 0, total: 0 };
+
+/** Owner resolution order: manual override > consignor tag in title/SKU > self. */
+export function resolveOwner(
+  line: SaleLine,
+  consignors: readonly Consignor[],
+  overrides: Readonly<Record<string, OwnerId>>,
+): { owner: OwnerId; source: LineResult["ownerSource"] } {
+  const o = overrides[line.id];
+  if (o && (o === SELF_OWNER || consignors.some((c) => c.id === o))) return { owner: o, source: "override" };
+  for (const c of consignors) {
+    const tag = c.tag.trim().toUpperCase();
+    if (!tag) continue;
+    if (line.title.toUpperCase().includes(`[${tag}]`)) return { owner: c.id, source: "tag" };
+    if (line.sku && line.sku.toUpperCase().startsWith(`${tag}-`)) return { owner: c.id, source: "tag" };
+  }
+  return { owner: SELF_OWNER, source: "default" };
+}
+
+/**
+ * Fees for one line. Rule: if the file states ANY fee for this line, the file is the only
+ * source (no estimate is mixed in, so fees are never double counted). Component columns win
+ * over a total column; when both exist they are cross-checked.
+ */
+export function resolveFees(
+  line: SaleLine,
+  model: FeeModel,
+  estimate: boolean,
+  isFirstLineOfOrder: boolean,
+): { fees: FeeBreakdown; source: FeeSource; issues: Issue[] } {
+  const issues: Issue[] = [];
+  const f = line.fileFees;
+  const hasComponents = f.commission !== null || f.processing !== null || f.feeTax !== null || f.other !== null;
+  if (hasComponents) {
+    const fees: FeeBreakdown = {
+      commission: f.commission ?? 0,
+      processing: f.processing ?? 0,
+      feeTax: f.feeTax ?? 0,
+      other: f.other ?? 0,
+      total: 0,
+    };
+    fees.total = fees.commission + fees.processing + fees.feeTax + fees.other;
+    if (f.total !== null && Math.abs(f.total - fees.total) > 1) {
+      issues.push({
+        code: "fee_total_mismatch",
+        severity: "warning",
+        row: line.sourceRow,
+        lineId: line.id,
+        message: `Order ${line.orderId}: fee columns add up to ${(fees.total / 100).toFixed(2)} but the file's total fee is ${(f.total / 100).toFixed(2)}. Using the individual columns.`,
+      });
+    }
+    return { fees, source: "file", issues };
+  }
+  if (f.total !== null) {
+    return { fees: { ...ZERO_FEES, other: f.total, total: f.total }, source: "file", issues };
+  }
+  // Giveaways ($0 items) carry no commission or processing fee on Whatnot.
+  if (line.itemPrice === 0) return { fees: { ...ZERO_FEES }, source: "file", issues };
+  if (!estimate) {
+    issues.push({
+      code: "fees_missing",
+      severity: "warning",
+      row: line.sourceRow,
+      lineId: line.id,
+      message: `Order ${line.orderId}: no fee columns in the file and fee estimates are off. Fees counted as $0.`,
+    });
+    return { fees: { ...ZERO_FEES }, source: "none", issues };
+  }
+  const commission = applyBps(line.itemPrice, model.commissionBps);
+  const processing =
+    applyBps(line.itemPrice + line.shipping + line.tax, model.processingBps) +
+    (isFirstLineOfOrder ? model.processingFixedCents : 0);
+  return { fees: { ...ZERO_FEES, commission, processing, total: commission + processing }, source: "estimated", issues };
+}
+
+/** Split a base between consignor and seller. Seller receives the rounding remainder so parts always sum to base. */
+export function splitAmount(base: Cents, rule: SplitRule): { consignor: Cents; seller: Cents } {
+  if (!Number.isInteger(rule.consignorBps) || rule.consignorBps < 0 || rule.consignorBps > BPS_100) {
+    throw new RangeError("consignor share must be between 0% and 100%");
+  }
+  const consignor = applyBps(base, rule.consignorBps);
+  return { consignor, seller: base - consignor };
+}
+
+function emptyTotals(): Totals {
+  return {
+    lines: 0,
+    orders: 0,
+    gross: 0,
+    refunds: 0,
+    fees: { ...ZERO_FEES },
+    feesEstimated: 0,
+    sellerShipping: 0,
+    netAfterFees: 0,
+    tips: 0,
+    otherAdjustments: 0,
+    unmatchedRefunds: 0,
+    shippingCollected: 0,
+    taxCollected: 0,
+    itemCosts: 0,
+    expenses: 0,
+    consignorShare: 0,
+    estimatedProfit: 0,
+    profitComplete: true,
+    ownLinesMissingCost: 0,
+    cancelledLines: 0,
+    refundedLines: 0,
+  };
+}
+
+type WsForLine = Pick<Workspace, "consignors" | "ownerOverrides" | "costs" | "settings">;
+
+export function computeLine(
+  line: SaleLine,
+  ws: WsForLine,
+  isFirstLineOfOrder: boolean,
+  refundFromAdjustments: Cents = 0,
+): LineResult {
+  const { owner, source: ownerSource } = resolveOwner(line, ws.consignors, ws.ownerOverrides);
+  const issues: Issue[] = [];
+  const consignor = owner === SELF_OWNER ? null : ws.consignors.find((c) => c.id === owner) ?? null;
+  const manualCost = Object.prototype.hasOwnProperty.call(ws.costs, line.id) ? ws.costs[line.id]! : null;
+  const cost = manualCost ?? line.fileCost;
+  const costSource: LineResult["costSource"] = manualCost !== null ? "manual" : line.fileCost !== null ? "file" : null;
+
+  if (line.status === "cancelled") {
+    const f = line.fileFees;
+    const fileFeeTotal = (f.commission ?? 0) + (f.processing ?? 0) + (f.feeTax ?? 0) + (f.other ?? 0) || (f.total ?? 0);
+    if (fileFeeTotal > 0) {
+      issues.push({
+        code: "cancelled_with_fees",
+        severity: "warning",
+        row: line.sourceRow,
+        lineId: line.id,
+        message: `Order ${line.orderId} is cancelled but the file shows fees. Cancelled sales are excluded; check whether those fees were refunded.`,
+      });
+    }
+    return {
+      line, owner, ownerSource, excluded: true,
+      gross: 0, refund: 0, refundFromAdjustments: 0,
+      fees: { ...ZERO_FEES }, feeSource: "none", shippingCost: 0, netAfterFees: 0,
+      cost, costSource, splitBase: consignor ? 0 : null,
+      consignorShare: 0, sellerShare: 0, sellerProfit: 0, issues,
+    };
+  }
+
+  const gross = line.itemPrice;
+  // A full refund with no stated amount refunds the item price.
+  const rowRefund = line.status === "refunded" && line.refund === 0 && refundFromAdjustments === 0 ? gross : line.refund;
+  const refund = rowRefund + refundFromAdjustments;
+  if (refund > gross + line.shipping + line.tax + 1 && refundFromAdjustments === 0) {
+    issues.push({
+      code: "refund_exceeds_sale",
+      severity: "warning",
+      row: line.sourceRow,
+      lineId: line.id,
+      message: `Order ${line.orderId}: refund is larger than what the buyer paid. Please review.`,
+    });
+  }
+  const fee = resolveFees(line, ws.settings.feeModel, ws.settings.estimateMissingFees, isFirstLineOfOrder);
+  issues.push(...fee.issues);
+  const shippingCost = line.sellerShipping;
+  const netAfterFees = gross - refund - fee.fees.total - shippingCost;
+
+  let splitBase: Cents | null = null;
+  let consignorShare = 0;
+  let sellerShare = netAfterFees;
+  let sellerProfit: Cents | null;
+
+  if (consignor) {
+    const c = cost ?? 0;
+    const rule = consignor.rule;
+    splitBase = rule.base === "gross" ? gross - refund : rule.base === "after_fees" ? netAfterFees : netAfterFees - c;
+    if (splitBase < 0) {
+      issues.push({
+        code: "negative_split_base",
+        severity: "warning",
+        row: line.sourceRow,
+        lineId: line.id,
+        message: `Order ${line.orderId}: after refunds and fees nothing is left to split for ${consignor.name}. Their share is $0 — check your agreement.`,
+      });
+      splitBase = 0;
+    }
+    const split = splitAmount(splitBase, rule);
+    consignorShare = split.consignor;
+    sellerShare = netAfterFees - consignorShare;
+    sellerProfit = netAfterFees - consignorShare - c;
+  } else {
+    sellerProfit = cost === null ? null : netAfterFees - cost;
+    if (cost === null && gross > 0) {
+      issues.push({
+        code: "missing_cost",
+        severity: "info",
+        row: line.sourceRow,
+        lineId: line.id,
+        message: `"${line.title}" has no cost yet, so profit for it is incomplete.`,
+      });
+    }
+    // Giveaways and $0 items have no cost of goods to wait for.
+    if (cost === null && gross === 0) sellerProfit = netAfterFees;
+  }
+
+  return {
+    line, owner, ownerSource, excluded: false,
+    gross, refund, refundFromAdjustments,
+    fees: fee.fees, feeSource: fee.source, shippingCost, netAfterFees,
+    cost, costSource, splitBase, consignorShare, sellerShare, sellerProfit, issues,
+  };
+}
+
+interface AdjustmentTotals {
+  tips: Cents;
+  other: Cents;
+  unmatchedRefunds: Cents;
+}
+
+function accumulate(results: readonly LineResult[], expenses: Cents, adj: AdjustmentTotals): Totals {
+  const t = emptyTotals();
+  const orders = new Set<string>();
+  for (const r of results) {
+    t.lines++;
+    orders.add(r.line.orderId);
+    if (r.excluded) {
+      t.cancelledLines++;
+      continue;
+    }
+    if (r.refund > 0) t.refundedLines++;
+    t.gross += r.gross;
+    t.refunds += r.refund;
+    t.fees.commission += r.fees.commission;
+    t.fees.processing += r.fees.processing;
+    t.fees.feeTax += r.fees.feeTax;
+    t.fees.other += r.fees.other;
+    t.fees.total += r.fees.total;
+    if (r.feeSource === "estimated") t.feesEstimated += r.fees.total;
+    t.sellerShipping += r.shippingCost;
+    t.netAfterFees += r.netAfterFees;
+    t.shippingCollected += r.line.shipping;
+    t.taxCollected += r.line.tax;
+    t.itemCosts += r.cost ?? 0;
+    t.consignorShare += r.consignorShare;
+    if (r.sellerProfit === null) {
+      t.ownLinesMissingCost++;
+      t.profitComplete = false;
+      t.estimatedProfit += r.netAfterFees; // counted without cost; flagged incomplete
+    } else t.estimatedProfit += r.sellerProfit;
+  }
+  t.orders = orders.size;
+  t.tips = adj.tips;
+  t.otherAdjustments = adj.other;
+  t.unmatchedRefunds = adj.unmatchedRefunds;
+  t.refunds += adj.unmatchedRefunds;
+  t.netAfterFees += adj.tips + adj.other - adj.unmatchedRefunds;
+  t.expenses = expenses;
+  t.estimatedProfit += adj.tips + adj.other - adj.unmatchedRefunds - expenses;
+  return t;
+}
+
+const NO_ADJ: AdjustmentTotals = { tips: 0, other: 0, unmatchedRefunds: 0 };
+
+export function computeLedger(ws: Workspace): Ledger {
+  // Group lines per order (first line carries the per-order fixed fee and receives refund rows).
+  const firstLineOfOrder = new Map<string, string>();
+  const linesPerOrder = new Map<string, number>();
+  for (const l of ws.lines) {
+    if (l.status === "cancelled") continue;
+    if (!firstLineOfOrder.has(l.orderId)) firstLineOfOrder.set(l.orderId, l.id);
+    linesPerOrder.set(l.orderId, (linesPerOrder.get(l.orderId) ?? 0) + 1);
+  }
+
+  // Attach refund rows to their sale by Order ID (refunds often arrive in a later weekly file).
+  const refundByLine = new Map<string, Cents>();
+  const adjustmentsOut: Ledger["adjustments"] = [];
+  const adjIssues: Issue[] = [];
+  const adjTotals: AdjustmentTotals = { tips: 0, other: 0, unmatchedRefunds: 0 };
+  const showAdj = new Map<string, AdjustmentTotals>();
+  const bumpShow = (a: Adjustment, k: keyof AdjustmentTotals, v: Cents) => {
+    const key = a.show ?? NO_SHOW_LABEL;
+    const s = showAdj.get(key) ?? { ...NO_ADJ };
+    s[k] += v;
+    showAdj.set(key, s);
+  };
+  for (const a of ws.adjustments) {
+    if (a.kind === "refund") {
+      const lineId = a.orderId ? firstLineOfOrder.get(a.orderId) ?? null : null;
+      adjustmentsOut.push({ adjustment: a, matchedLineId: lineId });
+      if (lineId) {
+        refundByLine.set(lineId, (refundByLine.get(lineId) ?? 0) + Math.abs(a.amount));
+        if ((linesPerOrder.get(a.orderId!) ?? 0) > 1) {
+          adjIssues.push({
+            code: "refund_split_across_order",
+            severity: "info",
+            row: a.sourceRow,
+            lineId,
+            message: `Refund on order ${a.orderId} was applied to the first item of that order. Reassign the item owner if it belongs to another one.`,
+          });
+        }
+      } else {
+        adjTotals.unmatchedRefunds += Math.abs(a.amount);
+        bumpShow(a, "unmatchedRefunds", Math.abs(a.amount));
+        adjIssues.push({
+          code: "refund_unmatched",
+          severity: "warning",
+          row: a.sourceRow,
+          message: `Refund of $${(Math.abs(a.amount) / 100).toFixed(2)}${a.orderId ? ` on order ${a.orderId}` : ""} doesn't match a sale you've imported. It's deducted from your totals — import the earlier week to attach it to the item.`,
+        });
+      }
+    } else {
+      adjustmentsOut.push({ adjustment: a, matchedLineId: null });
+      if (a.kind === "tip") {
+        adjTotals.tips += a.amount;
+        bumpShow(a, "tips", a.amount);
+      } else {
+        adjTotals.other += a.amount;
+        bumpShow(a, "other", a.amount);
+      }
+    }
+  }
+
+  const lines = ws.lines.map((l) =>
+    computeLine(l, ws, firstLineOfOrder.get(l.orderId) === l.id, refundByLine.get(l.id) ?? 0),
+  );
+  const reconciliation = reconcile(lines, ws.adjustments, adjTotals);
+
+  const totalExpenses = ws.expenses.reduce((a, e) => a + e.amount, 0);
+  const totals = accumulate(lines, totalExpenses, adjTotals);
+  const ownTotals = accumulate(lines.filter((r) => r.owner === SELF_OWNER), totalExpenses, adjTotals);
+  const consignedTotals = accumulate(lines.filter((r) => r.owner !== SELF_OWNER), 0, NO_ADJ);
+
+  const showMap = new Map<string, LineResult[]>();
+  for (const r of lines) {
+    const k = r.line.show ?? NO_SHOW_LABEL;
+    const arr = showMap.get(k) ?? [];
+    arr.push(r);
+    showMap.set(k, arr);
+  }
+  for (const k of showAdj.keys()) if (!showMap.has(k)) showMap.set(k, []);
+  const byShow: ShowResult[] = [...showMap.entries()]
+    .map(([show, rs]) => {
+      // Only expenses tied to a show are attributed per show; period-wide expenses live in totals.
+      const exp = ws.expenses.filter((e) => e.show !== null && e.show === show);
+      const dates = rs.map((r) => r.line.date).filter((d): d is string => !!d).sort();
+      return {
+        show,
+        firstDate: dates[0] ?? null,
+        totals: accumulate(rs, exp.reduce((a, e) => a + e.amount, 0), showAdj.get(show) ?? NO_ADJ),
+      };
+    })
+    .sort((a, b) => (a.firstDate ?? "9999").localeCompare(b.firstDate ?? "9999") || a.show.localeCompare(b.show));
+
+  const consignors: ConsignorResult[] = ws.consignors.map((c) => {
+    const rs = lines.filter((r) => r.owner === c.id);
+    const active = rs.filter((r) => !r.excluded);
+    const payouts = ws.payouts.filter((p) => p.consignorId === c.id).sort((a, b) => a.date.localeCompare(b.date));
+    const owed = active.reduce((a, r) => a + r.consignorShare, 0);
+    const paid = payouts.reduce((a, p) => a + p.amount, 0);
+    return {
+      consignor: c,
+      lines: rs,
+      itemsSold: active.length,
+      gross: active.reduce((a, r) => a + r.gross - r.refund, 0),
+      splitBase: active.reduce((a, r) => a + (r.splitBase ?? 0), 0),
+      owed,
+      paid,
+      balance: owed - paid,
+      payouts,
+    };
+  });
+
+  const feeSourceSummary = { file: 0, estimated: 0, none: 0 };
+  for (const r of lines) if (!r.excluded) feeSourceSummary[r.feeSource]++;
+
+  return {
+    totals,
+    ownTotals,
+    consignedTotals,
+    lines,
+    byShow,
+    consignors,
+    adjustments: adjustmentsOut,
+    reconciliation,
+    issues: [...lines.flatMap((r) => r.issues), ...adjIssues],
+    feeSourceSummary,
+  };
+}
+
+/**
+ * Compare LiveSplit's net with the net the file itself states. Per line we compare the
+ * file's net with our net BEFORE refund rows (refund rows carry their own file amounts).
+ */
+function reconcile(lines: readonly LineResult[], adjustments: readonly Adjustment[], adj: AdjustmentTotals): Reconciliation {
+  const active = lines.filter((r) => !r.excluded);
+  const available = active.length > 0 && active.every((r) => r.line.sourceNet !== null && r.feeSource === "file");
+  let fileTotal = 0;
+  let computedTotal = 0;
+  let mismatchedLines = 0;
+  let linesCompared = 0;
+  for (const r of active) {
+    if (r.line.sourceNet === null || r.feeSource !== "file") continue;
+    linesCompared++;
+    const ours = r.netAfterFees + r.refundFromAdjustments;
+    fileTotal += r.line.sourceNet;
+    computedTotal += ours;
+    if (Math.abs(r.line.sourceNet - ours) > 1) {
+      mismatchedLines++;
+      r.issues.push({
+        code: "source_net_mismatch",
+        severity: "warning",
+        row: r.line.sourceRow,
+        lineId: r.line.id,
+        message: `Order ${r.line.orderId}: the file says ${(r.line.sourceNet / 100).toFixed(2)} but price − refunds − fees − shipping = ${(ours / 100).toFixed(2)}. Something in this row isn't in a mapped column.`,
+      });
+    }
+  }
+  // Adjustment rows: the file amount IS our amount, refunds included.
+  for (const a of adjustments) fileTotal += a.amount;
+  computedTotal += adj.tips + adj.other - adj.unmatchedRefunds;
+  computedTotal -= active.reduce((s, r) => s + r.refundFromAdjustments, 0);
+  return {
+    available,
+    linesCompared,
+    fileTotal,
+    computedTotal,
+    difference: computedTotal - fileTotal,
+    mismatchedLines,
+  };
+}
