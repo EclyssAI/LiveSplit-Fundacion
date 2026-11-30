@@ -24,6 +24,7 @@ export function parseMoney(input: string | number | null | undefined): Cents | n
   }
   let s = input.trim();
   if (s === "" || s === "-" || s === "—" || s.toLowerCase() === "n/a") return null;
+  if (/^\(?\s*[-+]\s*\$?\s*[-+(]/.test(s)) return undefined; // "--5", "-$-5", "+-1": ambiguous sign
   let negative = false;
   if (s.startsWith("(") && s.endsWith(")")) {
     negative = true;
@@ -41,7 +42,12 @@ export function parseMoney(input: string | number | null | undefined): Cents | n
     negative = !negative;
     s = s.slice(1).trim();
   }
-  s = s.replace(/,/g, "");
+  if (s.includes(",")) {
+    // Commas are only accepted as US thousands separators ("1,234.56"). "12,50", "1.234,56", "1,2,3" are rejected
+    // rather than silently misread.
+    if (!/^\d{1,3}(,\d{3})+(\.\d*)?$/.test(s)) return undefined;
+    s = s.replace(/,/g, "");
+  }
   const m = /^(\d+)(?:\.(\d*))?$/.exec(s) ?? /^\.(\d+)()$/.exec(s);
   if (!m) return undefined;
   let whole: string;
@@ -55,6 +61,7 @@ export function parseMoney(input: string | number | null | undefined): Cents | n
   }
   // Round half away from zero on the third decimal, using string digits only.
   const padded = (frac + "000").slice(0, 3);
+  if (whole.length > 10) return undefined; // > $9,999,999,999: implausible for a seller report
   let cents = Number(whole) * 100 + Number(padded.slice(0, 2));
   if (Number(padded[2]) >= 5) cents += 1;
   if (!Number.isSafeInteger(cents)) return undefined;

@@ -226,7 +226,8 @@ describe("reconciliation", () => {
   it("compares computed net with the file's net and flags mismatches", () => {
     const ok = line({ itemPrice: 10000, fileFees: { commission: 800, processing: 320, feeTax: null, other: null, total: null }, sourceNet: 8880 });
     const off = line({ itemPrice: 10000, fileFees: { commission: 800, processing: 320, feeTax: null, other: null, total: null }, sourceNet: 9380 });
-    const rec = computeLedger(ws([ok, off])).reconciliation;
+    const imports = [{ id: "imp_1", fileName: "f.csv", importedAt: "", totalRows: 2, accepted: 2, adjustments: 0, duplicates: 0, rejected: 0, fileNet: 8880 + 9380, mapping: {} }];
+    const rec = computeLedger(ws([ok, off], { imports })).reconciliation;
     expect(rec.available).toBe(true);
     expect(rec.linesCompared).toBe(2);
     expect(rec.mismatchedLines).toBe(1);

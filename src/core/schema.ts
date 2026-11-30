@@ -71,6 +71,7 @@ export const workspaceSchema = z.object({
         adjustments: z.number().int().nonnegative(),
         duplicates: z.number().int().nonnegative(),
         rejected: z.number().int().nonnegative(),
+        fileNet: nullableCents.optional(),
         mapping: mappingSchema,
       }),
     )

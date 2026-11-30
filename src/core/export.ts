@@ -68,7 +68,8 @@ export function statementToCsv(cr: ConsignorResult): string {
     n(r.consignorShare),
   ]);
   for (const p of cr.payouts) rows.push(["PAYOUT", p.date, "", p.note || "Payout recorded", "", "", "", "", "", "", "", n(-p.amount)]);
-  rows.push(["BALANCE", "", "", "Owed − paid", "", "", "", "", "", "", "", n(cr.balance)]);
+  if (cr.clawbacks > 0) rows.push(["LATE REFUNDS", "", "", "Already deducted from owed", "", "", "", "", "", "", "", n(-cr.clawbacks)]);
+  rows.push(["BALANCE", "", "", cr.balance < 0 ? "Overpaid: deduct from next payout" : "Owed − paid", "", "", "", "", "", "", "", n(cr.balance)]);
   return toCsv(header, rows);
 }
 
@@ -132,12 +133,15 @@ export async function statementToPdf(
     ["Items sold", String(cr.itemsSold)],
     ["Split rule", `${bpsToPercentString(cr.consignor.rule.consignorBps)} of: ${BASE_LABELS[cr.consignor.rule.base]}`],
     ["Total owed", formatMoney(cr.owed)],
+    ...(cr.clawbacks > 0 ? ([["Late refunds", `-${formatMoney(cr.clawbacks)} (already taken off total owed)`]] as [string, string][]) : []),
     ["Already paid", formatMoney(cr.paid)],
-    ["Balance due", formatMoney(cr.balance)],
+    cr.balance < 0
+      ? ["Overpaid", `${formatMoney(-cr.balance)} - to deduct from the next payout`]
+      : ["Balance due", formatMoney(cr.balance)],
   ];
   for (const [k, v] of summary) {
     text(k, left, 10, font, muted);
-    text(v, left + 110, 10, k === "Balance due" ? bold : font);
+    text(v, left + 110, 10, k === "Balance due" || k === "Overpaid" ? bold : font);
     y -= 16;
   }
   y -= 14;
@@ -173,6 +177,10 @@ export async function statementToPdf(
     textRight(formatMoney(r.splitBase ?? 0), cols[5]!.x, 8.5, font, c);
     textRight(formatMoney(r.consignorShare), cols[6]!.x, 8.5, bold, c);
     y -= 14;
+    if (r.clawback > 0) {
+      text(`Late refund on order ${r.line.orderId}: -${formatMoney(r.clawback)} from this item's share`, cols[1]!.x, 7.5, font, muted);
+      y -= 12;
+    }
   }
   for (const p of cr.payouts) {
     if (y < 72) {

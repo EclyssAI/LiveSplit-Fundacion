@@ -60,7 +60,9 @@ export type IssueCode =
   | "missing_cost"
   | "missing_amount"
   | "refund_unmatched"
-  | "refund_split_across_order";
+  | "refund_split_across_order"
+  | "refund_on_cancelled"
+  | "fees_partial";
 
 export interface Issue {
   code: IssueCode;
@@ -141,6 +143,9 @@ export interface ImportBatch {
   adjustments: number;
   duplicates: number;
   rejected: number;
+  /** Σ of the file's own net column over every non-duplicate row read (incl. rejected/cancelled), as written.
+   *  null/undefined when the column isn't mapped or some row had no readable net → can't reconcile. */
+  fileNet?: Cents | null;
   mapping: ColumnMapping;
 }
 

@@ -14,7 +14,7 @@ export interface NormalizeOutput {
   lines: SaleLine[];
   adjustments: Adjustment[];
   issues: Issue[];
-  stats: { totalRows: number; accepted: number; adjustments: number; duplicates: number; rejected: number };
+  stats: { totalRows: number; accepted: number; adjustments: number; duplicates: number; rejected: number; fileNet: Cents | null };
 }
 
 const STATUS_WORDS: [RegExp, LineStatus][] = [
@@ -26,6 +26,9 @@ const STATUS_WORDS: [RegExp, LineStatus][] = [
 
 export function parseStatus(raw: string | null): LineStatus {
   if (!raw) return "completed";
+  // Negations first: "Refund denied" is still a completed sale; "Unpaid"/"Not shipped" are unknown.
+  if (/refund/i.test(raw) && /(denied|declined|rejected|requested|pending)/i.test(raw)) return "completed";
+  if (/\b(un|not[\s_-]?)(paid|shipped|delivered|fulfilled|completed)\b/i.test(raw)) return "unknown";
   for (const [re, status] of STATUS_WORDS) if (re.test(raw)) return status;
   return "unknown";
 }
@@ -34,7 +37,7 @@ export function parseStatus(raw: string | null): LineStatus {
 export function parseRowKind(raw: string | null): "sale" | AdjustmentKind {
   if (!raw) return "sale";
   if (/refund/i.test(raw)) return "refund";
-  if (/tip/i.test(raw)) return "tip";
+  if (/(^|[_\s-])tips?([_\s-]|$)/i.test(raw) && !/fee/i.test(raw)) return "tip";
   if (/earning|sale|^order$|purchase|sold/i.test(raw)) return "sale";
   return "other";
 }
@@ -82,6 +85,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
   const rawSeen = new Map<string, number>();
   let duplicates = 0;
   let rejected = 0;
+  const duplicateRows = new Set<number>();
 
   const cell = (row: Record<string, string>, field: CanonicalField): string | null => {
     const header = mapping[field];
@@ -160,15 +164,19 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
         });
         return;
       }
-      if (kind === "refund") amount = -Math.abs(amount);
-      const id = `adj_${fingerprint([kind, rawType, orderId, date ?? null, amount, show])}`;
+      // Keep the sign as written: a positive amount on a "refund" row (e.g. a refund reversal) is income.
+      let adjKind: AdjustmentKind = kind;
+      if (kind === "refund" && net !== null && net > 0) adjKind = "other";
+      else if (kind === "refund") amount = -Math.abs(amount);
+      const id = `adj_${fingerprint([adjKind, rawType, orderId, date ?? null, amount, show])}`;
       if (existingIds.has(id)) {
         duplicates++;
+        duplicateRows.add(rowNo);
         issues.push({ code: "duplicate_in_workspace", severity: "info", row: rowNo, message: `Row ${rowNo} (${rawType}${orderId ? `, order ${orderId}` : ""}) was already imported. Skipped.` });
         return;
       }
       issues.push(...rowIssues);
-      adjustments.push({ id, importId, sourceRow: rowNo, kind, rawType, orderId, date: date ?? null, show, amount });
+      adjustments.push({ id, importId, sourceRow: rowNo, kind: adjKind, rawType, orderId, date: date ?? null, show, amount });
       return;
     }
 
@@ -225,6 +233,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
 
     if (existingIds.has(id)) {
       duplicates++;
+      duplicateRows.add(rowNo);
       issues.push({ code: "duplicate_in_workspace", severity: "info", row: rowNo, lineId: id, message: `Row ${rowNo} (order ${orderId}) was already imported. Skipped so it isn't counted twice.` });
       return;
     }
@@ -254,10 +263,24 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     });
   });
 
+  // The file's own net, over every row we didn't skip as a duplicate (rejected and cancelled rows included).
+  let fileNet: Cents | null = mapping.sourceNet ? 0 : null;
+  if (fileNet !== null) {
+    for (let i = 0; i < rows.length; i++) {
+      if (duplicateRows.has(i + 1)) continue;
+      const v = parseMoney(cell(rows[i]!, "sourceNet"));
+      if (typeof v !== "number") {
+        fileNet = null;
+        break;
+      }
+      fileNet += v;
+    }
+  }
+
   return {
     lines,
     adjustments,
     issues,
-    stats: { totalRows: rows.length, accepted: lines.length, adjustments: adjustments.length, duplicates, rejected },
+    stats: { totalRows: rows.length, accepted: lines.length, adjustments: adjustments.length, duplicates, rejected, fileNet },
   };
 }

@@ -46,7 +46,7 @@ Owner resolution: manual override → consignor tag (`[TAG]` in title, or SKU st
 
 | Base (`SplitRule.base`) | Formula |
 |---|---|
-| `gross` | gross − refund |
+| `gross` | gross − buyer refund (see below) |
 | `after_fees` | net_after_fees (gross − refund − fees − seller-paid shipping) |
 | `after_fees_and_costs` | net_after_fees − item cost the seller paid |
 
@@ -54,6 +54,12 @@ Owner resolution: manual override → consignor tag (`[TAG]` in title, or SKU st
 consignor_share = round(base × consignor%)      (base < 0 → 0, warning negative_split_base)
 seller_profit   = net_after_fees − consignor_share − cost
 ```
+**Buyer refund vs seller debit (audit M2):** refund rows carry the seller's cash debit (a full refund also claws back
+fees/shipping). For the `gross` base we need what the buyer got back: if the refund rows' debit ≥ the sale's net
+before them, the item was fully refunded (buyer refund = gross); otherwise it is a partial refund of that amount.
+**Unknown cost under `after_fees_and_costs` (audit M4):** the share is computed as if cost = $0 (upper bound),
+a `missing_cost` **warning** is raised and the line's profit is `null` → totals are `profitComplete=false`.
+
 Briefing example (tested): sale 100.00, refund 10.00, fees 9.00, cost 5.00, base after fees & costs = 76.00, 60% → **consignor 45.60, seller 30.40**.
 
 ## Balances, payouts, clawbacks
@@ -77,11 +83,19 @@ estimated_profit = Σ seller_profit (own lines: net − cost; consigned: net −
 - Identical rows inside one file are kept (an order can contain identical items) with a warning.
 - Adjustment id = hash(kind, raw type, order id, date, amount, show, occurrence#).
 
-## Reconciliation ("ties out")
-When every counted sale row has the file's own net (`TRANSACTION_AMOUNT`) and file fees:
-per line compare file net with `net_after_fees + refunds from refund rows`; total compares Σ file amounts (sales + refund/tip/other rows) with LiveSplit's total. `difference` is shown; mismatched lines are flagged with the reason hint.
+## Reconciliation ("ties out") — revised after audit M1
+- File side = Σ of the net column over **every non-duplicate row read** in each import (rejected and cancelled rows
+  included, signs as written), stored per import as `ImportBatch.fileNet`. If the net column isn't mapped or any row
+  lacks a readable net → `null` → reconciliation unavailable (never "ties out").
+- LiveSplit side = Σ net_after_fees of counted lines + tips + other adjustments − unmatched refunds.
+- Available only when every import has `fileNet` and every counted line has file fees + a file net. Anything dropped
+  or excluded therefore appears as a difference instead of vanishing from both sides.
+- A "refund" row with a positive amount (e.g. a reversal) is kept as income (`kind=other`), sign as written.
+- A refund row for a cancelled order is ignored (sale already excluded) with an info issue.
 
 ## Validation (row-level, readable)
 Errors reject the row: missing Order ID / sale price, unparseable money, negative price, refund/tip row without amount.
 Warnings keep the row: bad date, bad quantity, unknown status, identical row, fee mismatch, refund > paid, cancelled with fees, net mismatch, unmatched refund.
+Money parsing (audit M3): commas accepted only as US thousands separators (`1,234.56`); `12,50`, `1.234,56`, `1,2,3`,
+`--5`, `1e5` and values above $9,999,999,999 are rejected as invalid rather than misread.
 Limits: 5 MB, 20,000 rows, headers required.

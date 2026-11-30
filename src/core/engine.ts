@@ -63,6 +63,15 @@ export function resolveFees(
       total: 0,
     };
     fees.total = fees.commission + fees.processing + fees.feeTax + fees.other;
+    if (line.itemPrice > 0 && (f.commission === null || f.processing === null)) {
+      issues.push({
+        code: "fees_partial",
+        severity: "warning",
+        row: line.sourceRow,
+        lineId: line.id,
+        message: `Order ${line.orderId}: the file has no ${f.commission === null ? "commission" : "payment processing"} fee for this sale, so it's counted as $0. Map that column if your file has it.`,
+      });
+    }
     if (f.total !== null && Math.abs(f.total - fees.total) > 1) {
       issues.push({
         code: "fee_total_mismatch",
@@ -171,7 +180,19 @@ export function computeLine(
   // A full refund with no stated amount refunds the item price.
   const rowRefund = line.status === "refunded" && line.refund === 0 && refundFromAdjustments === 0 ? gross : line.refund;
   const refund = rowRefund + refundFromAdjustments;
-  if (refund > gross + line.shipping + line.tax + 1 && refundFromAdjustments === 0) {
+  const fee = resolveFees(line, ws.settings.feeModel, ws.settings.estimateMissingFees, isFirstLineOfOrder);
+  issues.push(...fee.issues);
+  const shippingCost = line.sellerShipping;
+  const netBeforeAdjustments = gross - rowRefund - fee.fees.total - shippingCost;
+  const netAfterFees = netBeforeAdjustments - refundFromAdjustments;
+
+  // Refund rows (Whatnot ORDER_REFUND) carry the SELLER's cash debit, which for a full refund also
+  // claws back fees/shipping — it is not the amount the buyer got back. For a split on the sale price we
+  // need the buyer-side refund: a debit that wipes out the sale's net means the item was fully refunded;
+  // a smaller debit is a partial refund of that amount (W-22).
+  const fullRefundByRows = refundFromAdjustments > 0 && refundFromAdjustments >= netBeforeAdjustments;
+  const buyerRefund = Math.min(gross, rowRefund + (fullRefundByRows ? gross - rowRefund : refundFromAdjustments));
+  if (refundFromAdjustments === 0 ? refund > gross + line.shipping + line.tax + 1 : refundFromAdjustments > gross + line.shipping + line.tax + fee.fees.total + shippingCost + 1) {
     issues.push({
       code: "refund_exceeds_sale",
       severity: "warning",
@@ -180,10 +201,6 @@ export function computeLine(
       message: `Order ${line.orderId}: refund is larger than what the buyer paid. Please review.`,
     });
   }
-  const fee = resolveFees(line, ws.settings.feeModel, ws.settings.estimateMissingFees, isFirstLineOfOrder);
-  issues.push(...fee.issues);
-  const shippingCost = line.sellerShipping;
-  const netAfterFees = gross - refund - fee.fees.total - shippingCost;
 
   let splitBase: Cents | null = null;
   let consignorShare = 0;
@@ -194,7 +211,22 @@ export function computeLine(
   if (consignor) {
     const c = cost ?? 0;
     const rule = consignor.rule;
-    splitBase = rule.base === "gross" ? gross - refund : rule.base === "after_fees" ? netAfterFees : netAfterFees - c;
+    const baseFor = (lateRefundIncluded: boolean) =>
+      rule.base === "gross"
+        ? gross - (lateRefundIncluded ? buyerRefund : rowRefund)
+        : rule.base === "after_fees"
+          ? lateRefundIncluded ? netAfterFees : netBeforeAdjustments
+          : (lateRefundIncluded ? netAfterFees : netBeforeAdjustments) - c;
+    splitBase = baseFor(true);
+    if (rule.base === "after_fees_and_costs" && cost === null) {
+      issues.push({
+        code: "missing_cost",
+        severity: "warning",
+        row: line.sourceRow,
+        lineId: line.id,
+        message: `"${line.title}": ${consignor.name}'s split is after costs, but this item has no cost yet. Their share is shown as if the cost were $0 — add the cost before paying.`,
+      });
+    }
     if (splitBase < 0) {
       issues.push({
         code: "negative_split_base",
@@ -209,16 +241,11 @@ export function computeLine(
     consignorShare = split.consignor;
     if (refundFromAdjustments > 0) {
       // What the consignor would have been owed without the late refund rows.
-      const rawBefore =
-        rule.base === "gross"
-          ? gross - (refund - refundFromAdjustments)
-          : rule.base === "after_fees"
-            ? netAfterFees + refundFromAdjustments
-            : netAfterFees + refundFromAdjustments - c;
-      clawback = Math.max(0, splitAmount(Math.max(0, rawBefore), rule).consignor - consignorShare);
+      clawback = Math.max(0, splitAmount(Math.max(0, baseFor(false)), rule).consignor - consignorShare);
     }
     sellerShare = netAfterFees - consignorShare;
-    sellerProfit = netAfterFees - consignorShare - c;
+    // Unknown cost under an "after costs" rule makes the result uncertain → incomplete.
+    sellerProfit = rule.base === "after_fees_and_costs" && cost === null ? null : netAfterFees - consignorShare - c;
   } else {
     sellerProfit = cost === null ? null : netAfterFees - cost;
     if (cost === null && gross > 0) {
@@ -276,7 +303,7 @@ function accumulate(results: readonly LineResult[], expenses: Cents, adj: Adjust
     if (r.sellerProfit === null) {
       t.ownLinesMissingCost++;
       t.profitComplete = false;
-      t.estimatedProfit += r.netAfterFees; // counted without cost; flagged incomplete
+      t.estimatedProfit += r.netAfterFees - r.consignorShare; // counted without cost; flagged incomplete
     } else t.estimatedProfit += r.sellerProfit;
   }
   t.orders = orders.size;
@@ -296,8 +323,12 @@ export function computeLedger(ws: Workspace): Ledger {
   // Group lines per order (first line carries the per-order fixed fee and receives refund rows).
   const firstLineOfOrder = new Map<string, string>();
   const linesPerOrder = new Map<string, number>();
+  const cancelledOrders = new Set<string>();
   for (const l of ws.lines) {
-    if (l.status === "cancelled") continue;
+    if (l.status === "cancelled") {
+      cancelledOrders.add(l.orderId);
+      continue;
+    }
     if (!firstLineOfOrder.has(l.orderId)) firstLineOfOrder.set(l.orderId, l.id);
     linesPerOrder.set(l.orderId, (linesPerOrder.get(l.orderId) ?? 0) + 1);
   }
@@ -318,6 +349,15 @@ export function computeLedger(ws: Workspace): Ledger {
     if (a.kind === "refund") {
       const lineId = a.orderId ? firstLineOfOrder.get(a.orderId) ?? null : null;
       adjustmentsOut.push({ adjustment: a, matchedLineId: lineId });
+      if (!lineId && a.orderId && cancelledOrders.has(a.orderId)) {
+        adjIssues.push({
+          code: "refund_on_cancelled",
+          severity: "info",
+          row: a.sourceRow,
+          message: `Refund on order ${a.orderId} ignored: that sale is cancelled, so it's already excluded from your totals.`,
+        });
+        continue;
+      }
       if (lineId) {
         refundByLine.set(lineId, (refundByLine.get(lineId) ?? 0) + Math.abs(a.amount));
         if ((linesPerOrder.get(a.orderId!) ?? 0) > 1) {
@@ -354,7 +394,7 @@ export function computeLedger(ws: Workspace): Ledger {
   const lines = ws.lines.map((l) =>
     computeLine(l, ws, firstLineOfOrder.get(l.orderId) === l.id, refundByLine.get(l.id) ?? 0),
   );
-  const reconciliation = reconcile(lines, ws.adjustments, adjTotals);
+  const reconciliation = reconcile(lines, ws, adjTotals);
 
   const totalExpenses = ws.expenses.reduce((a, e) => a + e.amount, 0);
   const totals = accumulate(lines, totalExpenses, adjTotals);
@@ -420,22 +460,22 @@ export function computeLedger(ws: Workspace): Ledger {
 }
 
 /**
- * Compare LiveSplit's net with the net the file itself states. Per line we compare the
- * file's net with our net BEFORE refund rows (refund rows carry their own file amounts).
+ * Compare LiveSplit's net with the net the file itself states.
+ * File side: Σ of the net column over EVERY row read from each import (rejected and cancelled rows
+ * included, signs as written) — so anything we dropped or excluded shows up as a difference instead
+ * of silently vanishing from both sides. Per line we also compare the file's net with our net before
+ * refund rows (refund rows carry their own file amounts).
  */
-function reconcile(lines: readonly LineResult[], adjustments: readonly Adjustment[], adj: AdjustmentTotals): Reconciliation {
+function reconcile(lines: readonly LineResult[], ws: Workspace, adj: AdjustmentTotals): Reconciliation {
   const active = lines.filter((r) => !r.excluded);
-  const available = active.length > 0 && active.every((r) => r.line.sourceNet !== null && r.feeSource === "file");
-  let fileTotal = 0;
-  let computedTotal = 0;
+  const importsOk = ws.imports.length > 0 && ws.imports.every((i) => typeof i.fileNet === "number");
+  const available = importsOk && active.length > 0 && active.every((r) => r.line.sourceNet !== null && r.feeSource === "file");
   let mismatchedLines = 0;
   let linesCompared = 0;
   for (const r of active) {
     if (r.line.sourceNet === null || r.feeSource !== "file") continue;
     linesCompared++;
     const ours = r.netAfterFees + r.refundFromAdjustments;
-    fileTotal += r.line.sourceNet;
-    computedTotal += ours;
     if (Math.abs(r.line.sourceNet - ours) > 1) {
       mismatchedLines++;
       r.issues.push({
@@ -447,10 +487,8 @@ function reconcile(lines: readonly LineResult[], adjustments: readonly Adjustmen
       });
     }
   }
-  // Adjustment rows: the file amount IS our amount, refunds included.
-  for (const a of adjustments) fileTotal += a.amount;
-  computedTotal += adj.tips + adj.other - adj.unmatchedRefunds;
-  computedTotal -= active.reduce((s, r) => s + r.refundFromAdjustments, 0);
+  const fileTotal = ws.imports.reduce((a, i) => a + (i.fileNet ?? 0), 0);
+  const computedTotal = active.reduce((a, r) => a + r.netAfterFees, 0) + adj.tips + adj.other - adj.unmatchedRefunds;
   return {
     available,
     linesCompared,

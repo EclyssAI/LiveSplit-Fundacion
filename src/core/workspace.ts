@@ -97,6 +97,7 @@ export function commitImport(ws: Workspace, preview: ImportPreview, mapping: Col
     adjustments: out.stats.adjustments,
     duplicates: out.stats.duplicates,
     rejected: out.stats.rejected,
+    fileNet: out.stats.fileNet,
     mapping,
   };
   return {
