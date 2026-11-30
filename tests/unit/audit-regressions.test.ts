@@ -154,3 +154,20 @@ describe("functional audit T-M1 + UX support", () => {
     expect(rows.at(-1)!.startsWith("YOU KEPT")).toBe(true);
   });
 });
+
+describe("re-audit N1 — statements flag owed amounts that depend on missing costs", () => {
+  it("linesMissingCost > 0 and exports say NOT FINAL until costs are entered", async () => {
+    const { statementToCsv } = await import("@/core/export");
+    const csv = `${HEAD}\nORDER_EARNINGS,L1,Card [JD],100.00,9.00,0,91.00,\n`;
+    let { workspace } = load(csv);
+    workspace = addConsignor(workspace, { name: "Jordan", tag: "JD", rule: { consignorBps: 6000, base: "after_fees_and_costs" } });
+    let cr = computeLedger(workspace).consignors[0]!;
+    expect(cr.linesMissingCost).toBe(1);
+    expect(statementToCsv(cr)).toMatch(/NOT FINAL/);
+    expect(statementToCsv(cr)).toMatch(/cost missing/);
+    workspace = setCost(workspace, [workspace.lines[0]!.id], 500);
+    cr = computeLedger(workspace).consignors[0]!;
+    expect(cr.linesMissingCost).toBe(0);
+    expect(statementToCsv(cr)).not.toMatch(/NOT FINAL/);
+  });
+});

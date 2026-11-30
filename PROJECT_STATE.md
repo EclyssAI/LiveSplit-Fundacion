@@ -90,6 +90,12 @@ Node 22.23.5, npm 10.9.9, pnpm 10.28, Git ok, Playwright 1.63 + Chromium preinst
 - Functional/tech audit: Functionality 78, Arch & security 80; dedupe-on-remap, cross-tab, API hardening fixed; demo/real-data mixing → UI.
 - Unit tests 59 → 82.
 
+## Audit cycle 2 (final)
+- Re-audit scores: Product 74, UI/UX 79, Functionality 86, Arch & security 87, Marketing 80 → weighted ≈ 81.5/100.
+- Fixed after scoring (not re-scored): "Not final" caveat for after-costs splits with missing costs, sample/own data
+  mixing, mobile import note, unsupported landing claims. 83 unit tests, Playwright 10/10.
+- Final status: PARTIAL — PROTOTYPE_WITH_LIMITATIONS (see docs/FINAL_REPORT.md).
+
 ## Known research contradictions (flagged by synthesis agent, not resolved)
 - pain-points says "no seller API" vs W-29..W-33 document an official Seller API (trust W-).
 - P-45 "sellers not responsible for chargebacks" vs W-28 ToS (some cases chargeable).

@@ -172,6 +172,11 @@ export function StatementScreen() {
           <p className={cn("text-sm type-label", negative ? "text-negative" : "text-consignor")}>{negative ? "Owes you back" : "Balance owed"}</p>
           <MoneyValue cents={cr.balance} tone="consignor" animate data-testid="statement-balance" className="type-display text-3xl tnum sm:text-[2.5rem] sm:leading-[2.75rem]" />
           {negative ? <Pill kind="clawback" className="w-fit">Clawback: deduct from next payout</Pill> : null}
+          {cr.linesMissingCost > 0 ? (
+            <Pill kind="incomplete" className="w-fit" data-testid="statement-not-final">
+              Not final: {cr.linesMissingCost} items need a cost
+            </Pill>
+          ) : null}
         </div>
       </header>
 

@@ -181,6 +181,11 @@ function ConsignorsInner() {
                     <dt className="text-sm text-ink-2">Owed</dt>
                     <dd>
                       <MoneyValue cents={c.owed} tone="consignor" size="lg" animate data-testid="consignor-owed" />
+                      {c.linesMissingCost > 0 ? (
+                        <Pill kind="incomplete" className="mt-1">
+                          Not final: {c.linesMissingCost} need cost
+                        </Pill>
+                      ) : null}
                     </dd>
                   </div>
                   <div>

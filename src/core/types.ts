@@ -306,6 +306,9 @@ export interface ConsignorResult {
   owed: Cents;
   /** total share removed by late refunds (already reflected in owed/balance) */
   clawbacks: Cents;
+  /** items whose share depends on a cost that hasn't been entered (rule "after fees and costs").
+   *  When > 0, owed/balance are an UPPER BOUND and must not be presented as final. */
+  linesMissingCost: number;
   paid: Cents;
   balance: Cents;
   payouts: Payout[];

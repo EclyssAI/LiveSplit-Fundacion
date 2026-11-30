@@ -438,6 +438,7 @@ export function computeLedger(ws: Workspace): Ledger {
       splitBase: active.reduce((a, r) => a + (r.splitBase ?? 0), 0),
       owed,
       clawbacks: active.reduce((a, r) => a + r.clawback, 0),
+      linesMissingCost: c.rule.base === "after_fees_and_costs" ? active.filter((r) => r.cost === null).length : 0,
       paid,
       balance: owed - paid,
       payouts,

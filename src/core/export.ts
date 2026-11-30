@@ -51,7 +51,7 @@ export function ledgerToCsv(ledger: Ledger, ownerName: (id: string) => string): 
   // Summary rows so the export adds up to "You kept" (tips, adjustments and expenses aren't sale lines).
   const t = ledger.totals;
   const blank = (label: string, cents: number): (string | { n: string })[] => [label, "", "", "", "", "", "", "", "", "", "", "", "", "", "", n(cents)];
-  rows.push(blank("SUM OF LINES (your profit column)", ledger.lines.reduce((a, r) => a + (r.excluded ? 0 : r.sellerProfit ?? r.netAfterFees - r.consignorShare), 0)));
+  rows.push(blank(t.profitComplete ? "SUM OF LINES (your profit column)" : "SUM OF LINES (items missing cost counted at $0)", ledger.lines.reduce((a, r) => a + (r.excluded ? 0 : r.sellerProfit ?? r.netAfterFees - r.consignorShare), 0)));
   if (t.tips) rows.push(blank("TIPS", t.tips));
   if (t.otherAdjustments) rows.push(blank("OTHER ADJUSTMENTS", t.otherAdjustments));
   if (t.unmatchedRefunds) rows.push(blank("REFUNDS NOT MATCHED TO A SALE", -t.unmatchedRefunds));
@@ -71,12 +71,15 @@ export function statementToCsv(cr: ConsignorResult): string {
     n(r.gross),
     n(r.refund),
     n(r.fees.total),
-    n(r.cost ?? 0),
+    r.cost === null ? (cr.consignor.rule.base === "after_fees_and_costs" ? "cost missing" : "") : n(r.cost),
     n(r.splitBase ?? 0),
     bpsToPercentString(cr.consignor.rule.consignorBps),
     n(r.consignorShare),
   ]);
   for (const p of cr.payouts) rows.push(["PAYOUT", p.date, "", p.note || "Payout recorded", "", "", "", "", "", "", "", n(-p.amount)]);
+  if (cr.linesMissingCost > 0) {
+    rows.push(["NOT FINAL", "", "", `${cr.linesMissingCost} items have no cost yet; amounts below assume $0 cost and are an upper bound`, "", "", "", "", "", "", "", ""]);
+  }
   if (cr.clawbacks > 0) rows.push(["LATE REFUNDS", "", "", "Already deducted from owed", "", "", "", "", "", "", "", n(-cr.clawbacks)]);
   rows.push(["BALANCE", "", "", cr.balance < 0 ? "Overpaid: deduct from next payout" : "Owed − paid", "", "", "", "", "", "", "", n(cr.balance)]);
   return toCsv(header, rows);
@@ -152,9 +155,12 @@ export async function statementToPdf(
       ? ["Overpaid", `${formatMoney(-cr.balance)} - to deduct from the next payout`]
       : ["Balance due", formatMoney(cr.balance)],
   ];
+  if (cr.linesMissingCost > 0) {
+    summary.unshift(["NOT FINAL", `${cr.linesMissingCost} items have no cost yet - amounts assume $0 cost (upper bound)`]);
+  }
   for (const [k, v] of summary) {
     text(k, left, 10, font, muted);
-    text(v, left + 110, 10, k === "Balance due" || k === "Overpaid" ? bold : font);
+    text(v, left + 110, 10, k === "Balance due" || k === "Overpaid" || k === "NOT FINAL" ? bold : font, k === "NOT FINAL" ? rgb(0.54, 0.35, 0) : ink);
     y -= 16;
   }
   y -= 14;
