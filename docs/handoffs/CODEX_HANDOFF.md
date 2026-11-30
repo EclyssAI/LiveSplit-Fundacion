@@ -16,6 +16,7 @@ executed by a Claude frontend subagent acting as stand-in, which must follow it 
 ## Hard rules
 - **Do not compute money in UI.** Use `useWorkspace()` / `actions` / helpers from `@/lib/workspace-store` and `@/core`. Do not edit `src/core/**`, `src/contracts/**`, `src/server/**`, `src/app/api/**`, `src/lib/{workspace-store,storage,analytics}.ts`. If you need an engine change, write it in your final report instead.
 - Every visible button/control performs a real action. No decorative fake UI. Synthetic data is labelled "Sample data" wherever shown.
+- Late refunds: `LineResult.clawback` (per line) and `ConsignorResult.clawbacks` (total) give the share removed by refund rows from a later report — show them on statements, e.g. "Late refund · −$39.28".
 - Always show: `feeSource=estimated` → "Estimated" pill; `profitComplete=false` → "Incomplete — N items missing cost" (never present profit as final); negative consignor balance → "Clawback: deduct from next payout".
 - Copy: en-US, no invented testimonials/stats/logos/user counts, no Whatnot partnership implication; use `DISCLAIMER`, `NOT_ADVICE`, `BRAND_NAME`, `PROPOSED_PRICE` from `src/lib/brand.ts`.
 - Stack in place: Next 16 App Router, React 19 (React Compiler lint rules active), Tailwind v4 CSS-first (`@theme` in `src/app/globals.css`), TypeScript strict + `noUncheckedIndexedAccess`. Allowed new deps: only the `@fontsource*` packages named in DESIGN_SYSTEM.md. No UI kits, no chart libs, no icon packs.
@@ -38,7 +39,7 @@ Also: Overview/ledger CSV export (`ledgerToCsv`).
 1. Open `/` → 2. click "Try the live demo" → `/app` populated via `startDemo()` →
 3. `/app/import` → load sample "week 47" → see detected columns + rows → confirm → see "1 refund matched", duplicates 0 →
 4. Overview shows fees (from file), refunds, reconciliation → 5. `/app/consignors` → change Tasha's % (e.g. 60→75) → owed recalculates on screen →
-6. open Marcus's statement → negative balance (clawback) visible → 7. export CSV + PDF (files download) →
+6. open Marcus's statement → late-refund clawback visible: order SYN-41013 line shows `clawback` (−$39.28) and the summary shows `clawbacks` total (his balance stays positive because week-47 sales outweigh it; a negative balance is still possible in other data and must render as "deduct from next payout") → 7. export CSV + PDF (files download) →
 8. upload `fixtures/synthetic-broken-rows.csv` → readable row errors → 9. re-import week 47 → "already imported, skipped" →
 10. landing pricing form → submit email → success message. Works at 1440×900 and 390×844.
 

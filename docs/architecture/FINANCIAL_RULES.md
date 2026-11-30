@@ -58,6 +58,7 @@ Briefing example (tested): sale 100.00, refund 10.00, fees 9.00, cost 5.00, base
 
 ## Balances, payouts, clawbacks
 - `owed = Σ consignor_share` of non-cancelled lines; `paid = Σ recorded payouts`; `balance = owed − paid`.
+- `clawback` (per line) = share before refund rows − share after; `clawbacks` = Σ per consignor. Tested: demo order SYN-41013 → $39.28.
 - A refund that arrives later (next weekly file) is attached to the original sale → that line's share drops → if it was already paid, **balance goes negative** = amount to deduct from the next payout (clawback). Shown, never auto-collected.
 - LiveSplit records payouts; it never moves money.
 

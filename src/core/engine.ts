@@ -163,7 +163,7 @@ export function computeLine(
       gross: 0, refund: 0, refundFromAdjustments: 0,
       fees: { ...ZERO_FEES }, feeSource: "none", shippingCost: 0, netAfterFees: 0,
       cost, costSource, splitBase: consignor ? 0 : null,
-      consignorShare: 0, sellerShare: 0, sellerProfit: 0, issues,
+      consignorShare: 0, clawback: 0, sellerShare: 0, sellerProfit: 0, issues,
     };
   }
 
@@ -187,6 +187,7 @@ export function computeLine(
 
   let splitBase: Cents | null = null;
   let consignorShare = 0;
+  let clawback = 0;
   let sellerShare = netAfterFees;
   let sellerProfit: Cents | null;
 
@@ -206,6 +207,16 @@ export function computeLine(
     }
     const split = splitAmount(splitBase, rule);
     consignorShare = split.consignor;
+    if (refundFromAdjustments > 0) {
+      // What the consignor would have been owed without the late refund rows.
+      const rawBefore =
+        rule.base === "gross"
+          ? gross - (refund - refundFromAdjustments)
+          : rule.base === "after_fees"
+            ? netAfterFees + refundFromAdjustments
+            : netAfterFees + refundFromAdjustments - c;
+      clawback = Math.max(0, splitAmount(Math.max(0, rawBefore), rule).consignor - consignorShare);
+    }
     sellerShare = netAfterFees - consignorShare;
     sellerProfit = netAfterFees - consignorShare - c;
   } else {
@@ -227,7 +238,7 @@ export function computeLine(
     line, owner, ownerSource, excluded: false,
     gross, refund, refundFromAdjustments,
     fees: fee.fees, feeSource: fee.source, shippingCost, netAfterFees,
-    cost, costSource, splitBase, consignorShare, sellerShare, sellerProfit, issues,
+    cost, costSource, splitBase, consignorShare, clawback, sellerShare, sellerProfit, issues,
   };
 }
 
@@ -384,6 +395,7 @@ export function computeLedger(ws: Workspace): Ledger {
       gross: active.reduce((a, r) => a + r.gross - r.refund, 0),
       splitBase: active.reduce((a, r) => a + (r.splitBase ?? 0), 0),
       owed,
+      clawbacks: active.reduce((a, r) => a + r.clawback, 0),
       paid,
       balance: owed - paid,
       payouts,

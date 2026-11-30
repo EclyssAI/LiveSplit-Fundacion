@@ -74,9 +74,9 @@ Same 9:16 asset, cut once, posted to all three from an account the owner creates
 
 | Platform | Why | Format notes | Caption must include |
 |---|---|---|---|
-| TikTok | Seller and card-hobby content is native there; search inside TikTok works for how-to | 10–25 s, hook in first 1.5 s, on-screen text (many watch muted) | "Sample data. Independent tool, not affiliated with Whatnot, Inc." + link in bio |
-| Instagram Reels | Card shops often run Instagram; Reels reach non-followers | Same cut; cover frame = statement with balance | Same disclaimer; link in bio with `?src=ig` |
-| YouTube Shorts | Card YouTube is where sellers learn; Shorts can later point to a 3-min walkthrough | Same cut; title = the question the seller searches | Same disclaimer; link in description `?src=yt` |
+| TikTok | Hypothesis: card-hobby and seller how-to content reaches sellers there *(unverified)* | 10–25 s, hook in first 1.5 s, on-screen text (many watch muted) | "Sample data. Independent tool, not affiliated with Whatnot, Inc." + link in bio |
+| Instagram Reels | Hypothesis: small card shops keep an Instagram presence *(unverified)*; Reels can reach non-followers | Same cut; cover frame = statement with balance | Same disclaimer; link in bio with `?src=ig` |
+| YouTube Shorts | Card YouTube carries Whatnot fee/1099 explainers (titles seen, P-39); Shorts can later point to a 3-min walkthrough | Same cut; title = the question the seller searches | Same disclaimer; link in description `?src=yt` |
 
 Cadence: 3–5 shorts per week across the first two weeks, then keep only formats whose `src` produces `demo_started`.
 Use only platform-native trending audio cleared for business use, or none (voiceover only). No paid boosts.

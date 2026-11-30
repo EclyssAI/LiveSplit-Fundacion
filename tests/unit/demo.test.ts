@@ -27,6 +27,10 @@ describe("demo story", () => {
     const marcus = l.consignors[0]!;
     const clawed = marcus.lines.find((r) => r.refundFromAdjustments > 0)!;
     expect(clawed.consignorShare).toBe(0);
+    expect(clawed.clawback).toBeGreaterThan(0);
+    expect(marcus.clawbacks).toBe(clawed.clawback);
+    expect(clawed.line.orderId).toBe("SYN-41013");
+    expect(marcus.clawbacks).toBe(3928); // matches the figure used in CONTENT_SCRIPTS.md
     // Balance = new week-47 shares - refunded share already paid out
     const newShares = marcus.lines.filter((r) => r.line.date! >= "2026-11-16").reduce((a, r) => a + r.consignorShare, 0);
     expect(marcus.balance).toBe(newShares - (marcus.paid - (marcus.owed - newShares)));

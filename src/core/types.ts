@@ -241,6 +241,8 @@ export interface LineResult {
   costSource: "manual" | "file" | null;
   splitBase: Cents | null;
   consignorShare: Cents;
+  /** consignor share lost because of refund rows from a later report (late-refund clawback); 0 otherwise */
+  clawback: Cents;
   sellerShare: Cents;
   /** null when it cannot be determined (own item with unknown cost) */
   sellerProfit: Cents | null;
@@ -294,6 +296,8 @@ export interface ConsignorResult {
   gross: Cents;
   splitBase: Cents;
   owed: Cents;
+  /** total share removed by late refunds (already reflected in owed/balance) */
+  clawbacks: Cents;
   paid: Cents;
   balance: Cents;
   payouts: Payout[];
