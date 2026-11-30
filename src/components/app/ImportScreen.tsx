@@ -1,0 +1,536 @@
+"use client";
+import Link from "next/link";
+import { useRef, useState, type DragEvent } from "react";
+import {
+  CANONICAL_FIELDS,
+  FIELD_LABELS,
+  REQUIRED_FIELDS,
+  validateMapping,
+  type CanonicalField,
+  type ColumnMapping,
+  type ImportOutcome,
+  type ImportPreview,
+  type Issue,
+} from "@/core";
+import { Button, ButtonLink, cn, Dialog, Pill, Select, useToast } from "@/components/ui";
+import { actions, commit, loadSample, previewFile, useWorkspace } from "@/lib/workspace-store";
+import { PageHeader, PageSkeleton, Panel } from "./AppShell";
+import { formatDate, plural } from "./format";
+
+type SampleKey = "week46" | "week47" | "spreadsheet" | "broken";
+const SAMPLES: { key: SampleKey; label: string; note: string }[] = [
+  { key: "week46", label: "Week 46 report", note: "Whatnot weekly orders, Nov 9 – 15" },
+  { key: "week47", label: "Week 47 report", note: "Next week's report, with a late refund" },
+  { key: "spreadsheet", label: "Seller spreadsheet", note: "Hand-made columns, no fees" },
+  { key: "broken", label: "File with broken rows", note: "See how row errors read" },
+];
+
+const SPREADSHEET_EXT = /\.(xlsx|xls|numbers|ods)$/i;
+
+function IssueList({ issues, testId }: { issues: Issue[]; testId?: string }) {
+  const errors = issues.filter((i) => i.severity === "error");
+  const warnings = issues.filter((i) => i.severity === "warning");
+  const info = issues.filter((i) => i.severity === "info");
+  if (!issues.length) return <p className="text-base text-ink-2" data-testid={testId}>Nothing to review. Every row was read cleanly.</p>;
+  const group = (title: string, list: Issue[], kind: "refund" | "review" | "neutral", word: string) =>
+    list.length ? (
+      <div>
+        <h3 className="mb-2 text-sm type-label text-ink-2">
+          {title} ({list.length})
+        </h3>
+        <ul className="flex flex-col divide-y divide-line rounded-sm border border-line">
+          {list.map((i, idx) => (
+            <li key={`${i.code}-${i.row ?? idx}-${idx}`} className={cn("flex items-start gap-3 px-3 py-2.5 text-table", kind === "refund" && "border-l-[3px] border-l-negative", kind === "review" && "border-l-[3px] border-l-warning")}>
+              <Pill kind={kind} className="mt-[-1px] hidden sm:inline-flex" plain={kind === "neutral"}>
+                {word}
+              </Pill>
+              <span className="text-ink">{i.message}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
+  return (
+    <div className="flex flex-col gap-5" data-testid={testId}>
+      {group("Rejected rows", errors, "refund", "Not imported")}
+      {group("Check these rows", warnings, "review", "Needs review")}
+      {info.length > 8 ? (
+        <details>
+          <summary className="cursor-pointer text-sm type-label text-ink-2">Info ({info.length})</summary>
+          <div className="mt-2">{group("Info", info, "neutral", "Info")}</div>
+        </details>
+      ) : (
+        group("Info", info, "neutral", "Info")
+      )}
+    </div>
+  );
+}
+
+function MappingEditor({
+  preview,
+  mapping,
+  onChange,
+}: {
+  preview: ImportPreview;
+  mapping: ColumnMapping;
+  onChange: (m: ColumnMapping) => void;
+}) {
+  const headers = preview.parsed.headers;
+  const first = preview.parsed.rows[0];
+  const detected = preview.detected.mapping;
+  const primary = CANONICAL_FIELDS.filter((f) => mapping[f] || REQUIRED_FIELDS.includes(f));
+  const rest = CANONICAL_FIELDS.filter((f) => !primary.includes(f));
+
+  const row = (f: CanonicalField) => {
+    const header = mapping[f];
+    const required = REQUIRED_FIELDS.includes(f);
+    const status = header ? (detected[f] === header ? "auto" : "changed") : required ? "pick" : "none";
+    return (
+      <tr key={f} className="align-middle">
+        <th scope="row" className="border-t border-line py-2 pr-3 text-left type-ui">
+          <span className="block text-ink">{FIELD_LABELS[f]}</span>
+          {required ? <span className="block text-sm text-ink-3">Required</span> : null}
+        </th>
+        <td className="border-t border-line py-2 pr-3">
+          <Select
+            aria-label={`File column for ${FIELD_LABELS[f]}`}
+            value={header ?? ""}
+            onChange={(e) => {
+              const next = { ...mapping };
+              if (e.target.value) next[f] = e.target.value;
+              else delete next[f];
+              onChange(next);
+            }}
+            className="h-9 text-table"
+          >
+            <option value="">Not in file</option>
+            {headers.map((h) => (
+              <option key={h} value={h}>
+                {h}
+              </option>
+            ))}
+          </Select>
+        </td>
+        <td className="hidden max-w-[12rem] truncate border-t border-line py-2 pr-3 text-ink-2 tnum md:table-cell">
+          {header && first ? first[header] || <span className="text-ink-3">empty</span> : <span className="text-ink-3">—</span>}
+        </td>
+        <td className="hidden border-t border-line py-2 sm:table-cell">
+          {status === "auto" ? (
+            <Pill kind="file">Auto-matched</Pill>
+          ) : status === "changed" ? (
+            <Pill kind="neutral">You picked</Pill>
+          ) : status === "pick" ? (
+            <Pill kind="review">Pick a column</Pill>
+          ) : (
+            <Pill kind="neutral" plain>
+              Not in file
+            </Pill>
+          )}
+        </td>
+      </tr>
+    );
+  };
+
+  const head = (
+    <thead>
+      <tr className="text-left text-sm text-ink-2">
+        <th scope="col" className="w-[38%] pb-2 type-label sm:w-[28%]">
+          Our field
+        </th>
+        <th scope="col" className="pb-2 type-label">
+          Column in your file
+        </th>
+        <th scope="col" className="hidden pb-2 type-label md:table-cell">
+          Row 1 value
+        </th>
+        <th scope="col" className="hidden pb-2 type-label sm:table-cell">
+          Status
+        </th>
+      </tr>
+    </thead>
+  );
+
+  return (
+    <div className="flex flex-col gap-3">
+      <table className="w-full text-table">
+        <caption className="sr-only">Column mapping</caption>
+        {head}
+        <tbody>{primary.map(row)}</tbody>
+      </table>
+      {rest.length ? (
+        <details className="rounded-sm border border-line">
+          <summary className="cursor-pointer px-3 py-2 text-sm type-label text-ink-2 hover:text-ink">
+            Map more fields ({rest.length} not found in this file)
+          </summary>
+          <div className="px-3 pb-2">
+            <table className="w-full text-table">
+              <caption className="sr-only">Unmapped fields</caption>
+              {head}
+              <tbody>{rest.map(row)}</tbody>
+            </table>
+          </div>
+        </details>
+      ) : null}
+    </div>
+  );
+}
+
+function RowsPreview({ preview, mapping }: { preview: ImportPreview; mapping: ColumnMapping }) {
+  const fields = CANONICAL_FIELDS.filter((f) => mapping[f]);
+  const rows = preview.parsed.rows.slice(0, 5);
+  return (
+    <div className="overflow-x-auto rounded-sm border border-line">
+      <table className="min-w-full text-sm">
+        <caption className="sr-only">First {rows.length} rows, mapped columns only</caption>
+        <thead className="bg-sunken text-left text-ink-2">
+          <tr>
+            <th scope="col" className="px-3 py-2 type-label">
+              Row
+            </th>
+            {fields.map((f) => (
+              <th key={f} scope="col" className="whitespace-nowrap px-3 py-2 type-label">
+                {FIELD_LABELS[f]}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => (
+            <tr key={i} className="border-t border-line">
+              <td className="px-3 py-2 text-ink-3 tnum">{i + 1}</td>
+              {fields.map((f) => (
+                <td key={f} className={cn("max-w-[14rem] truncate whitespace-nowrap px-3 py-2 tnum", f === "orderId" && "order-id")}>
+                  {r[mapping[f] ?? ""] ?? ""}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export function ImportScreen() {
+  const { ready, workspace, ledger } = useWorkspace();
+  const toast = useToast();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [drag, setDrag] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [mapping, setMapping] = useState<ColumnMapping>({});
+  const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+  const [commitError, setCommitError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+
+  const accept = (pv: ImportPreview) => {
+    setPreview(pv);
+    setMapping({ ...pv.detected.mapping });
+    setOutcome(null);
+    setError(null);
+    setCommitError(null);
+  };
+
+  async function readFile(file: File) {
+    setError(null);
+    setOutcome(null);
+    if (SPREADSHEET_EXT.test(file.name)) {
+      const ext = file.name.split(".").pop() ?? "";
+      setError(`That's a .${ext} file. Export the report as CSV from Seller Hub, then drop it here.`);
+      return;
+    }
+    setBusy(`Reading ${file.name}…`);
+    const r = await previewFile(file);
+    setBusy(null);
+    if (r.ok) accept(r.value);
+    else {
+      setPreview(null);
+      setError(r.error);
+    }
+  }
+
+  async function readSample(key: SampleKey) {
+    setError(null);
+    setBusy("Reading sample file…");
+    const r = await loadSample(key);
+    setBusy(null);
+    if (r.ok) accept(r.value);
+    else setError(r.error);
+  }
+
+  function onDrop(e: DragEvent<HTMLDivElement>) {
+    e.preventDefault();
+    setDrag(null);
+    const files = Array.from(e.dataTransfer.files);
+    const f = files[0];
+    if (f) void readFile(f);
+  }
+
+  if (!ready) return <PageSkeleton />;
+
+  const problems = preview ? validateMapping(mapping, preview.parsed.headers) : [];
+  const matchedRefunds = outcome
+    ? ledger.adjustments.filter((a) => a.adjustment.importId === outcome.batch.id && a.adjustment.kind === "refund" && a.matchedLineId).length
+    : 0;
+  const nothingNew = outcome ? outcome.batch.accepted + outcome.batch.adjustments === 0 && outcome.batch.duplicates > 0 : false;
+
+  return (
+    <>
+      <PageHeader title="Import" meta="Your Whatnot weekly orders CSV is read in this browser. Buyer columns are dropped." />
+
+      {!preview || outcome ? (
+        <section aria-labelledby="drop-title" className="flex flex-col gap-4">
+          <h2 id="drop-title" className="sr-only">
+            Choose a file
+          </h2>
+          <div
+            onDragOver={(e) => {
+              e.preventDefault();
+              const name = e.dataTransfer.items?.[0]?.kind === "file" ? "your file" : "file";
+              setDrag(name);
+            }}
+            onDragLeave={() => setDrag(null)}
+            onDrop={onDrop}
+            className={cn(
+              "flex min-h-44 flex-col items-center justify-center gap-3 rounded-sm px-6 py-8 text-center transition-colors duration-[var(--motion-fast)]",
+              drag ? "border-2 border-solid border-ink bg-sunken shadow-drag" : "border-[1.5px] border-dashed border-line-strong bg-surface",
+            )}
+          >
+            <p className="type-heading text-lg text-ink">
+              {drag ? "Release to read the file" : busy ? busy : "Drop your Whatnot weekly orders CSV"}
+            </p>
+            <p className="text-sm text-ink-3">CSV up to 5 MB. Excel and Sheets files: use File → Download → CSV first.</p>
+            <input
+              ref={inputRef}
+              id="file-input"
+              type="file"
+              accept=".csv,.txt,text/csv"
+              className="sr-only"
+              tabIndex={-1}
+              aria-label="Choose a CSV file"
+              data-testid="file-input"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void readFile(f);
+                e.target.value = "";
+              }}
+            />
+            <Button variant="primary" onClick={() => inputRef.current?.click()} loading={!!busy} loadingLabel="Reading…">
+              Choose file
+            </Button>
+            <div aria-live="polite" className="sr-only">
+              {busy ?? ""}
+            </div>
+          </div>
+          {error ? (
+            <p role="alert" className="flex items-start gap-2 rounded-sm border-2 border-negative bg-surface px-4 py-3 text-base text-negative" data-testid="import-error">
+              {error}
+            </p>
+          ) : null}
+
+          <details className="text-base text-ink-2">
+            <summary className="cursor-pointer type-label text-ink">Where do I find this file?</summary>
+            <p className="mt-2 max-w-[70ch]">
+              In Whatnot&rsquo;s Seller Hub on the web, open Financials, then Statements, and download the weekly orders report as CSV. A new one
+              is posted every Monday. You can import several weeks; each becomes its own batch, and rows you already imported are skipped.
+            </p>
+          </details>
+
+          <div>
+            <h3 className="mb-2 flex items-center gap-2 text-base type-label text-ink">
+              Or try a sample file <Pill kind="sample">Sample data</Pill>
+            </h3>
+            <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+              {SAMPLES.map((s) => (
+                <li key={s.key}>
+                  <button
+                    type="button"
+                    data-testid={`sample-${s.key}`}
+                    disabled={!!busy}
+                    onClick={() => void readSample(s.key)}
+                    className="touch-target flex h-full w-full flex-col items-start gap-0.5 rounded-sm border border-line-strong bg-surface px-4 py-3 text-left transition-colors duration-[var(--motion-fast)] hover:bg-sunken disabled:opacity-50"
+                  >
+                    <span className="type-label text-ink">{s.label}</span>
+                    <span className="text-sm text-ink-3">{s.note}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </section>
+      ) : null}
+
+      {outcome ? (
+        <Panel className="mt-6" title={`Imported ${outcome.batch.fileName}`} id="result" data-testid="import-result">
+          <p className="type-heading text-xl text-ink" role="status">
+            {nothingNew
+              ? "This week is already imported. 0 new rows added."
+              : `${plural(outcome.batch.accepted, "sale")}, ${plural(outcome.batch.adjustments, "refund or tip row", "refund or tip rows")}. ${plural(matchedRefunds, "refund")} matched.`}
+          </p>
+          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-5">
+            {[
+              ["Sales accepted", outcome.batch.accepted],
+              ["Refund / tip rows", outcome.batch.adjustments],
+              ["Refunds matched", matchedRefunds],
+              ["Duplicates skipped", outcome.batch.duplicates],
+              ["Rejected", outcome.batch.rejected],
+            ].map(([k, v]) => (
+              <div key={k} className="flex flex-col">
+                <dt className="text-sm text-ink-2">{k}</dt>
+                <dd className={cn("text-2xl type-figure-lg", k === "Rejected" && Number(v) > 0 ? "text-negative" : "text-ink")}>{v}</dd>
+              </div>
+            ))}
+          </dl>
+          {outcome.batch.duplicates > 0 ? (
+            <p className="mt-3 text-base text-ink-2">
+              {plural(outcome.batch.duplicates, "row")} {outcome.batch.duplicates === 1 ? "was" : "were"} already imported, skipped so nothing is counted twice.
+            </p>
+          ) : null}
+          <div className="mt-6">
+            <h3 className="mb-3 type-heading text-lg">Row issues</h3>
+            <IssueList issues={outcome.issues} testId="import-issues" />
+          </div>
+          <div className="mt-6 flex flex-wrap gap-3">
+            <ButtonLink href="/app" variant="primary">
+              See results
+            </ButtonLink>
+            <ButtonLink href="/app/consignors">Open consignors</ButtonLink>
+          </div>
+        </Panel>
+      ) : null}
+
+      {preview && !outcome ? (
+        <div className="flex flex-col gap-6" data-testid="import-preview">
+          <Panel
+            title={preview.fileName}
+            id="preview"
+            actions={
+              <Button
+                size="sm"
+                variant="quiet"
+                onClick={() => {
+                  setPreview(null);
+                  setError(null);
+                }}
+              >
+                Choose another file
+              </Button>
+            }
+          >
+            <p className="text-base text-ink-2">
+              {plural(preview.parsed.rows.length, "row")}, {plural(preview.parsed.headers.length, "column")}. {plural(Object.keys(preview.detected.mapping).length, "column")} matched automatically.
+            </p>
+            {preview.parsed.errors.length ? (
+              <ul className="mt-3 flex flex-col gap-1 text-base text-warning">
+                {preview.parsed.errors.map((e) => (
+                  <li key={e}>{e}</li>
+                ))}
+              </ul>
+            ) : null}
+            {preview.detected.ignoredHeaders.length ? (
+              <p className="mt-3 text-base text-ink-2" data-testid="ignored-columns">
+                <span className="type-label text-ink">Not stored: </span>
+                <span className="break-words">{preview.detected.ignoredHeaders.join(", ")}.</span> Buyer details stay out of your workspace.
+              </p>
+            ) : null}
+          </Panel>
+
+          <Panel title="Match your columns" id="mapping">
+            <MappingEditor preview={preview} mapping={mapping} onChange={setMapping} />
+          </Panel>
+
+          <Panel title="First rows" id="rows">
+            <RowsPreview preview={preview} mapping={mapping} />
+          </Panel>
+
+          <div className="flex flex-col gap-3 rounded-md border border-line bg-surface px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+            <div className="text-base">
+              {problems.length ? (
+                <ul className="flex flex-col gap-1 text-negative" role="alert">
+                  {problems.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-ink-2">Columns look right. Rows already in your workspace will be skipped.</p>
+              )}
+              {commitError ? (
+                <p role="alert" className="mt-1 text-negative">
+                  {commitError}
+                </p>
+              ) : null}
+            </div>
+            <Button
+              variant="primary"
+              data-testid="mapping-confirm"
+              aria-disabled={problems.length > 0 || undefined}
+              onClick={() => {
+                if (problems.length) return;
+                const r = commit(preview, mapping);
+                if (r.ok) {
+                  setOutcome(r.value);
+                  setCommitError(null);
+                  toast({ message: `Imported ${preview.fileName}` });
+                } else setCommitError(r.error);
+              }}
+            >
+              Confirm import
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <Panel className="mt-8" title="Imported files" id="history">
+        {workspace.imports.length === 0 ? (
+          <p className="text-base text-ink-2">No files imported yet.</p>
+        ) : (
+          <ul className="flex flex-col divide-y divide-line">
+            {[...workspace.imports].reverse().map((b) => (
+              <li key={b.id} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div className="min-w-0">
+                  <p className="truncate type-label text-ink">{b.fileName}</p>
+                  <p className="text-sm text-ink-3 tnum">
+                    {formatDate(b.importedAt.slice(0, 10))}: {b.accepted} accepted, {b.adjustments} refund/tip rows, {b.duplicates} duplicates skipped,{" "}
+                    {b.rejected} rejected
+                  </p>
+                </div>
+                <Button size="sm" onClick={() => setRemoving({ id: b.id, name: b.fileName })}>
+                  Remove
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {workspace.imports.length ? (
+          <p className="mt-4 text-sm text-ink-3">
+            Removing a file removes its rows and any costs or owners you set on them. <Link href="/app" className="underline underline-offset-4">Back to overview</Link>
+          </p>
+        ) : null}
+      </Panel>
+
+      <Dialog
+        open={!!removing}
+        onClose={() => setRemoving(null)}
+        title="Remove this import?"
+        description={removing ? `${removing.name} and every row from it will be removed from your workspace. Costs and owners you set on those rows are removed too.` : ""}
+        actions={
+          <>
+            <Button onClick={() => setRemoving(null)}>Keep file</Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                if (!removing) return;
+                const r = actions.removeImport(removing.id);
+                toast(r.ok ? { message: `Removed ${removing.name}` } : { message: r.error, tone: "error" });
+                setRemoving(null);
+              }}
+            >
+              Remove import
+            </Button>
+          </>
+        }
+      />
+    </>
+  );
+}
