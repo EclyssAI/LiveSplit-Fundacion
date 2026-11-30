@@ -87,13 +87,11 @@ between page sections (96 on the landing). Content max widths: app 1200px; prose
 
 **Buttons.** Heights: 40px desktop, 44px on touch (`pointer: coarse`). Radius sm, label weight 550, sentence case,
 verb first ("Export statement", never "Submit"). No trailing arrows.
-- Primary: ink background, white text. Hover `#2B3A52`.
-- Secondary: surface background, 1px line-strong border, ink text.
-- Quiet: text only, with an underline on hover.
-- Destructive: negative background, white text. Used only inside a confirm dialog.
-- Loading: keeps its width; the label changes to the progressive verb ("Exporting…").
-- Disabled: 50% opacity plus `aria-disabled`, with the reason in adjacent help text.
-- One primary per view.
+- Variants: Primary (ink background, white text, hover `#2B3A52`); Secondary (surface, 1px line-strong border, ink
+  text); Quiet (text only, underline on hover); Destructive (negative background, white text, only inside a confirm
+  dialog). One primary per view.
+- Loading keeps its width and the label changes to the progressive verb ("Exporting…"). Disabled is 50% opacity plus
+  `aria-disabled`, with the reason in adjacent help text.
 
 **Inputs.** Label above (14px/550), control 40px, 1px line-strong border, radius sm, help text below in ink-3.
 - Error: 2px negative border, plus a message below starting with an inline 16px "!" icon. Linked through
@@ -101,12 +99,8 @@ verb first ("Export statement", never "Submit"). No trailing arrows.
 - Percent input: right-aligned `tnum`, "%" suffix inside, accepts 0–100 with up to 2 decimals (basis points).
 
 **Split control** (consignor share). Segmented presets `50/50 60/40 70/30 80/20` (consignor first) plus a "Custom %"
-input, and a base select:
-- "Sale price" (`gross`)
-- "After platform fees" (`after_fees`)
-- "After fees and item costs" (`after_fees_and_costs`)
-
-The plain-language rule is spelled out under the control: "Dana gets 70% of each sale after platform fees. You keep 30%."
+input, and a base select: "Sale price" (`gross`), "After platform fees" (`after_fees`), "After fees and item costs"
+(`after_fees_and_costs`). The plain-language rule is spelled out under the control: "Marcus gets 70% of each sale after platform fees. You keep 30%."
 Changes apply immediately; they are undoable from a toast and announced through a live region.
 
 **File drop zone.** Full width of its column, min height 176px, radius sm.
@@ -158,9 +152,8 @@ split change or a removal.
 Add one, or tag listings with [TAG] and we'll find them."
 
 **Drawer / modal.**
-- Drawer: right side on desktop, 480px wide. On mobile it is a bottom sheet up to 90vh. Used for the order trace (every
-  amount for one Order ID, with source column names) and for consignor settings.
-- Modal: only for destructive or irreversible actions (remove consignor, clear workspace).
+- Drawer: right, 480px wide (mobile: bottom sheet up to 90vh), for the order trace (every amount for one Order ID, with
+  source column names) and consignor settings. Modal: only for destructive actions (remove consignor, clear workspace).
 - Both: focus trap, Esc closes, focus returns to the trigger, inert background, open transition of `motion-base`
   translate plus fade.
 
@@ -193,10 +186,9 @@ its bar outlined in negative with a minus value. Scale: shared across shows (lar
 
 - **Currency:** USD, en-US, always 2 decimals, thousands separators. Format through `formatMoney` (`src/core/money.ts`),
   then replace a leading "-" with "−" for display. Exports keep the plain "-".
-- **Signs:**
-  - "+" only for deltas, e.g. "Balance changed +$12.60".
-  - Split shown as "70/30" (consignor first), with "Consignor 70%, you 30%" spelled out on first use on a screen.
-  - Percentages from basis points: up to 2 decimals, trailing zeros trimmed ("72.5%").
+- **Signs and splits:** "+" only for deltas ("Balance changed +$12.60"). Splits read "70/30", consignor first, spelled
+  out on first use on a screen ("Consignor 70%, you 30%"). Percentages from basis points: up to 2 decimals, trailing
+  zeros trimmed ("72.5%").
 - **Dates and periods:** dates "Nov 9, 2026"; periods "Nov 9 – 15, 2026" (en dash with thin spaces); shows as
   "{show name}, Nov 9".
 - **Counts:** "312 sales", "1 refund" (singular and plural are handled).
@@ -210,7 +202,7 @@ its bar outlined in negative with a minus value. Scale: shared across shows (lar
   Never removed.
 - Targets: at least 44×44px on coarse pointers and at least 24×24px everywhere.
 - Never colour alone: pills have words and icons, negatives have "−", estimated values have "≈".
-- Live recalculation is announced politely and debounced (500ms): "Dana's balance is now $412.30."
+- Live recalculation is announced politely and debounced (500ms): "Marcus's balance is now $412.30."
 - Structure: semantic landmarks, a skip link, one `h1` per page, `<table>` for tabular data, labelled form controls.
 - Must survive 200% zoom and 320px reflow. `prefers-reduced-motion` turns off the hero sequence, the tallies and slides.
 - Icons are inline SVG with `aria-hidden` next to text; icon-only buttons have an `aria-label`.

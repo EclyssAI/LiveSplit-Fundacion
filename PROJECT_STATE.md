@@ -50,11 +50,15 @@ tool. Target status: `PROTOTYPE_READY_FOR_OWNER_REVIEW`. Not production, not com
 | Agent | Role | Status |
 |---|---|---|
 | Claude (main) | Product Lead, architecture, financial engine, contracts, integration, final report | active |
-| Research agent: platform | Whatnot fees, exports, ToS, API | running |
-| Research agent: competitors | Matrix of competitors, pricing, gaps | running |
-| Research agent: customers + name | Pain points, segments, vocabulary, name conflicts | running |
-| Marketing agent (marketing:* skills) | ICP, positioning, pricing, validation, playbook, scripts | pending research |
-| Frontend agent (stand-in for Codex) | Design system, landing, app UI, integration with `src/core` | pending contracts |
+| Research agent: platform | Whatnot fees, exports, ToS, API → whatnot-platform-facts.md | done |
+| Research agent: competitors | competitor-matrix.md | done |
+| Research agent: customers + name | customer-pain-points.md, name-check.md | done |
+| Research synthesis agent | market-intelligence.md, evidence-register.md (128 rows) | done |
+| Marketing strategy agent (`marketing:competitive-brief`) | ICP, POSITIONING, PRICING, VALIDATION_PLAN, PRODUCT_BRIEF | done |
+| Design director agent (`frontend-design`) | CREATIVE_BRIEF ("Graded"), DESIGN_SYSTEM, USER_JOURNEY, LANDING_STORYBOARD | done |
+| Content agent (`marketing:campaign-plan`, `content-creation`) | playbook, scripts, 7-day plan, ad briefs | running |
+| Frontend app agent (Codex stand-in) | tokens, layout, UI primitives, /app routes, Playwright e2e | running |
+| Landing agent (Codex stand-in) | `/` landing + interest form | running |
 | Auditors (separate agents) | Product/design/functional/technical audit with Playwright evidence | pending build |
 | Codex | Frontend owner per mission | **BLOCKED** (see below) |
 
@@ -69,12 +73,20 @@ Node 22.23.5, npm 10.9.9, pnpm 10.28, Git ok, Playwright 1.63 + Chromium preinst
 
 ## Done
 - [x] Workspace + deps (0 vulnerabilities, `npm audit`)
-- [x] Financial engine `src/core/*` + unit tests (`tests/unit`)
+- [x] Financial engine `src/core/*` + unit tests (`tests/unit`, 59 passing) — refund rows, clawbacks, ties-out
+- [x] Research (Phase 01), positioning/brief (Phase 02), design direction (Phase 03)
+- [x] Architecture docs + API contract + handoff (Phase 05); API routes interest/events/metrics
+- [x] Synthetic fixtures modeled on publicly reported Whatnot weekly-report columns
 
 ## Blockers
 - **Codex**: `npx @openai/codex` v0.172.0 installs, `codex exec` → `401 Unauthorized: Missing bearer` (no OpenAI key/login in this cloud container). Requesting a paid API key needs owner approval. Handoff file is ready for Codex to run later.
 - **Real Whatnot CSV**: no authorised real export available; fixtures are SYNTHETIC.
 - Paid marketing connectors (Ahrefs, Similarweb, Canva...) need OAuth → not used; no search-volume numbers claimed.
 
+## Known research contradictions (flagged by synthesis agent, not resolved)
+- pain-points says "no seller API" vs W-29..W-33 document an official Seller API (trust W-).
+- P-45 "sellers not responsible for chargebacks" vs W-28 ToS (some cases chargeable).
+- Backstage Pro / ConsignCloud prices differ between files (founding price changes Dec 1).
+
 ## Next steps
-See bottom of README / final report.
+Frontend build → independent audit (product, design, functional, technical) with Playwright evidence → fix loop (max 2) → final report.
