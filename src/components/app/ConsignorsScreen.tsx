@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
-import { SELF_OWNER, statementToCsv, type SplitBase } from "@/core";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { SELF_OWNER, statementToCsv, suggestConsignorTags, type SplitBase } from "@/core";
 import { AffixInput, Button, ButtonLink, Dialog, Field, Input, MoneyValue, Pill, Select, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
 import { actions, useWorkspace } from "@/lib/workspace-store";
@@ -11,10 +12,17 @@ import { plural } from "./format";
 import { BalanceValue, BASE_OPTIONS, ruleShort } from "./shared";
 import { SplitEditor } from "./SplitEditor";
 
-function AddConsignorForm({ onDone }: { onDone?: () => void }) {
+function AddConsignorForm({ initialTag = "", focusOnMount = false }: { initialTag?: string; focusOnMount?: boolean }) {
   const toast = useToast();
+  const nameRef = useRef<HTMLInputElement>(null);
   const [name, setName] = useState("");
-  const [tag, setTag] = useState("");
+  const [tag, setTag] = useState(initialTag);
+
+  useEffect(() => {
+    if (!focusOnMount) return;
+    nameRef.current?.scrollIntoView({ block: "center" });
+    nameRef.current?.focus();
+  }, [focusOnMount]);
   const [pct, setPct] = useState("70");
   const [base, setBase] = useState<SplitBase>("after_fees");
   const [error, setError] = useState<string | null>(null);
@@ -38,16 +46,15 @@ function AddConsignorForm({ onDone }: { onDone?: () => void }) {
     toast({ message: `Added ${name.trim()}` });
     setName("");
     setTag("");
-    onDone?.();
   }
 
   return (
     <form onSubmit={submit} className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[1.4fr_0.8fr_0.7fr_1.2fr_auto] lg:items-start" aria-label="Add consignor">
       <Field label="Name" required error={error}>
-        {(ids) => <Input {...ids} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder="e.g. Jordan P." />}
+        {(ids) => <Input {...ids} ref={nameRef} value={name} onChange={(e) => setName(e.target.value)} autoComplete="off" placeholder="e.g. Jordan P." data-testid="add-consignor-name" />}
       </Field>
       <Field label="Tag" help="Titles with [TAG] auto-assign.">
-        {(ids) => <Input {...ids} value={tag} onChange={(e) => setTag(e.target.value)} maxLength={8} placeholder="JP" className="uppercase" autoComplete="off" />}
+        {(ids) => <Input {...ids} value={tag} onChange={(e) => setTag(e.target.value)} maxLength={8} placeholder="JP" className="uppercase" autoComplete="off" data-testid="add-consignor-tag" />}
       </Field>
       <Field label="Consignor %" error={pctError}>
         {(ids) => <AffixInput {...ids} suffix="%" value={pct} onChange={(e) => setPct(e.target.value)} />}
@@ -73,14 +80,25 @@ function AddConsignorForm({ onDone }: { onDone?: () => void }) {
 }
 
 export function ConsignorsScreen() {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <ConsignorsInner />
+    </Suspense>
+  );
+}
+
+function ConsignorsInner() {
+  const params = useSearchParams();
   const { ready, workspace, ledger } = useWorkspace();
   const toast = useToast();
+  const [prefill, setPrefill] = useState(() => ({ tag: params.get("tag") ?? "", n: params.get("tag") ? 1 : 0 }));
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
   const [exporting, setExporting] = useState(false);
 
   if (!ready) return <PageSkeleton />;
 
   const untagged = ledger.lines.filter((r) => r.owner === SELF_OWNER && r.ownerSource === "default" && !r.excluded).length;
+  const suggestions = suggestConsignorTags(workspace);
 
   async function exportAll() {
     setExporting(true);
@@ -112,8 +130,34 @@ export function ConsignorsScreen() {
         }
       />
 
+      {suggestions.length ? (
+        <section aria-labelledby="found-tags" className="mb-6 rounded-md border border-consignor/30 bg-consignor-soft px-4 py-4 sm:px-6" data-testid="tag-suggestions">
+          <h2 id="found-tags" className="type-heading text-lg">
+            Consignor tags found in your item titles
+          </h2>
+          <ul className="mt-3 flex flex-col gap-2">
+            {suggestions.map((t) => (
+              <li key={t.tag} className="flex flex-wrap items-center justify-between gap-3">
+                <p className="text-base">
+                  Found <span className="type-label">[{t.tag}]</span> on {plural(t.lines, "item")}.
+                </p>
+                <Button size="sm" onClick={() => setPrefill((p) => ({ tag: t.tag, n: p.n + 1 }))} data-testid={`suggest-${t.tag}`}>
+                  Add consignor for [{t.tag}]
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {ledger.consignors.length === 0 ? (
-        <EmptyState message="No consignors yet. Add one, or tag listings with [TAG] and we'll find them." />
+        <EmptyState
+          message={
+            suggestions.length
+              ? "No consignors yet. Add one for each tag above, and their items are assigned automatically."
+              : "No consignors yet. Add one, or tag listings with [TAG] and we'll find them."
+          }
+        />
       ) : (
         <ul className="flex flex-col gap-4">
           {ledger.consignors.map((c) => (
@@ -189,7 +233,7 @@ export function ConsignorsScreen() {
       ) : null}
 
       <Panel className="mt-8" title="Add consignor" id="add">
-        <AddConsignorForm />
+        <AddConsignorForm key={prefill.n} initialTag={prefill.tag} focusOnMount={prefill.n > 0} />
       </Panel>
 
       <Dialog

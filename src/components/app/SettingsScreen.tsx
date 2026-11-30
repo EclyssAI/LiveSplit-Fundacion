@@ -2,10 +2,9 @@
 import { useState, type FormEvent } from "react";
 import { bpsToPercentString, DEFAULT_FEE_MODEL, parseMoney, type FeeModel } from "@/core";
 import { AffixInput, Button, Dialog, Field, Input, MoneyValue, Select, useToast } from "@/components/ui";
-import { actions, resetWorkspace, useWorkspace } from "@/lib/workspace-store";
+import { actions, resetWorkspace, SHOP_NAME_KEY, useWorkspace } from "@/lib/workspace-store";
 import { PageHeader, PageSkeleton, Panel } from "./AppShell";
 import { plural } from "./format";
-import { SHOP_NAME_KEY } from "./StatementScreen";
 
 function pctToBps(raw: string): number | null {
   const s = raw.trim().replace(/%$/, "");

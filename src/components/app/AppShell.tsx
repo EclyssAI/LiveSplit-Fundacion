@@ -1,10 +1,11 @@
 "use client";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import type { ReactNode } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useState, type ReactNode } from "react";
 import { ButtonLink, cn, Pill, ToastProvider } from "@/components/ui";
 import { BRAND_NAME, BRAND_STATUS, DISCLAIMER, NOT_ADVICE } from "@/lib/brand";
-import { useWorkspace } from "@/lib/workspace-store";
+import { resetWorkspace, useWorkspace } from "@/lib/workspace-store";
+import { StartOwnDataDialog } from "./StartOwnData";
 
 type IconName = "overview" | "import" | "sales" | "consignors" | "settings";
 
@@ -66,6 +67,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/app";
   const { ready, isDemo, storageWarning, workspace } = useWorkspace();
   const showDemo = ready && isDemo && workspace.lines.length > 0;
+  const router = useRouter();
+  const [askOwnData, setAskOwnData] = useState(false);
+  const onImport = pathname === "/app/import";
 
   return (
     <ToastProvider>
@@ -107,7 +111,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </nav>
             <div className="mt-auto flex flex-col gap-2 border-t border-line px-3 pt-4 text-sm text-ink-3">
               <Link href="/#pricing" className="type-label text-ink underline-offset-4 hover:underline">
-                Founding price
+                Early-access list
               </Link>
               <span>{BRAND_STATUS}</span>
             </div>
@@ -116,17 +120,20 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         <div className="flex min-w-0 flex-col">
           {/* Mobile top bar */}
-          <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface/95 px-4 backdrop-blur lg:hidden">
+          <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface px-4 lg:hidden">
             <Link href="/" className="type-display text-lg text-ink">
               {BRAND_NAME}
             </Link>
-            <Link
-              href="/app/import"
-              className="touch-target inline-flex h-10 items-center gap-2 rounded-sm border border-line-strong px-3 text-sm type-label text-ink"
-            >
-              <NavIcon name="import" />
-              Upload CSV
-            </Link>
+            {/* one upload action at a time: hidden while the sample banner offers it, and on Import itself */}
+            {!showDemo && !onImport ? (
+              <Link
+                href="/app/import"
+                className="touch-target inline-flex h-10 items-center gap-2 rounded-sm border border-line-strong px-3 text-sm type-label text-ink"
+              >
+                <NavIcon name="import" />
+                Upload CSV
+              </Link>
+            ) : null}
           </header>
 
           {showDemo ? (
@@ -139,15 +146,17 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Pill kind="sample" className="border border-surface/40">
                 Sample data
               </Pill>
-              <p className="order-last w-full sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
+              <p className="hidden min-w-0 flex-1 sm:block">
                 You&rsquo;re looking at sample data. Nothing here is a real seller or consignor.
               </p>
-              <Link
-                href="/app/import"
-                className="touch-target ml-auto inline-flex h-8 items-center rounded-sm bg-surface px-3 type-label text-ink hover:bg-sunken sm:ml-0"
+              <button
+                type="button"
+                data-testid="banner-own-data"
+                onClick={() => setAskOwnData(true)}
+                className="touch-target ml-auto inline-flex h-8 items-center rounded-sm bg-surface px-3 type-label text-ink hover:bg-sunken"
               >
-                Upload your CSV
-              </Link>
+                Use your own CSV
+              </button>
             </div>
           ) : null}
           {storageWarning ? (
@@ -167,6 +176,16 @@ export function AppShell({ children }: { children: ReactNode }) {
         </div>
       </div>
 
+      <StartOwnDataDialog
+        open={askOwnData}
+        onClose={() => setAskOwnData(false)}
+        onConfirm={() => {
+          resetWorkspace();
+          setAskOwnData(false);
+          router.push("/app/import");
+        }}
+      />
+
       {/* Mobile bottom tab bar */}
       <nav
         aria-label="App"
@@ -181,7 +200,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   href={n.href}
                   aria-current={active ? "page" : undefined}
                   className={cn(
-                    "relative flex flex-1 flex-col items-center justify-center gap-0.5 text-[0.75rem] leading-4",
+                    "relative flex flex-1 flex-col items-center justify-center gap-0.5 text-sm leading-4 [font-stretch:88%]",
                     active ? "type-label text-ink" : "text-ink-2",
                   )}
                 >

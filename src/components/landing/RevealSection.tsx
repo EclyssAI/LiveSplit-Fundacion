@@ -7,7 +7,7 @@ import { Pill } from "@/components/ui/Pill";
 import { track } from "@/lib/analytics";
 import { useLandingSample } from "./sample-data";
 import { formatDay, formatPeriod } from "./format";
-import { DEMO_HREF } from "./TrackedLinks";
+import { DEMO_STATEMENT_HREF } from "./TrackedLinks";
 import { H2, LEAD, SECTION, WRAP } from "./styles";
 
 type NoteKey = "strip" | "order" | "refund" | "balance";
@@ -46,7 +46,7 @@ export function RevealSection() {
         </div>
         <p className="mt-8">
           <Link
-            href={DEMO_HREF}
+            href={DEMO_STATEMENT_HREF}
             onClick={() => track("cta_demo_click", { location: "reveal" })}
             className="type-label text-base text-ink underline decoration-line-strong underline-offset-4 hover:decoration-ink"
           >
@@ -205,7 +205,7 @@ function StatementRow({
         {isRefund ? (
           <span className="mt-1.5 flex flex-wrap items-center gap-2">
             <Pill kind="clawback">
-              Clawback <MoneyValue cents={l.clawback} deduction className="ml-1" />
+              Late refund <MoneyValue cents={l.clawback} deduction className="ml-1" />
             </Pill>
             <span className="text-sm text-ink-2">
               Refund <MoneyValue cents={l.refundFromAdjustments} deduction tone="ink-2" /> in next week&apos;s file
@@ -220,7 +220,7 @@ function StatementRow({
         <MoneyValue cents={l.consignorShare} size="table" tone="consignor" />
         {isRefund ? (
           <span className="mt-1 block md:hidden">
-            <Pill kind="clawback">Clawback</Pill>
+            <Pill kind="clawback">Late refund</Pill>
           </span>
         ) : null}
       </td>

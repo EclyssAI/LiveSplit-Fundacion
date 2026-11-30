@@ -44,10 +44,10 @@ export function PricingSection() {
       <div className={`${WRAP} grid gap-10 lg:grid-cols-12 lg:gap-12`}>
         <div className="lg:col-span-5">
           <h2 id="pricing-title" className={`${H2} max-w-[18ch]`}>
-            One plan. Founding price for early sellers.
+            One plan. Planned price: $9.99/mo.
           </h2>
           <p className={LEAD}>
-            The demo is free to use now. Reserve the founding price and we&apos;ll email you once, when paid plans open.
+            The demo is free to use now. Join the early-access list and we&apos;ll email you once, when paid plans open.
           </p>
           <div className="mt-8 flex max-w-[44ch] gap-3 rounded-sm bg-warning-soft p-4 text-warning">
             <svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden className="mt-0.5 shrink-0">
@@ -72,7 +72,7 @@ export function PricingSection() {
                   <span className="text-lg text-ink-2">/month, planned</span>
                 </p>
                 <p className="mt-2 text-sm text-ink-2">
-                  Or <span className="tnum">$99</span> a year. No card to reserve.
+                  Or <span className="tnum">$99</span> a year. No card needed.
                 </p>
               </div>
               <ul className="space-y-2 text-base">
@@ -87,7 +87,7 @@ export function PricingSection() {
               </ul>
             </div>
             <div className="border-t border-line p-6 sm:p-8">
-              <h3 className="type-heading text-xl">Reserve founding price — no card required</h3>
+              <h3 className="type-heading text-xl">Join the early-access list. No card required.</h3>
               <InterestForm />
             </div>
           </div>

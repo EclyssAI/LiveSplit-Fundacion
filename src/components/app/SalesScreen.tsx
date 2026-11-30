@@ -29,6 +29,7 @@ function OwnerSelect({ r, ws, label }: { r: LineResult; ws: Workspace; label: st
         const v = e.target.value;
         const res = actions.setOwner([r.line.id], v === "auto" ? null : v);
         if (!res.ok) toast({ message: res.error, tone: "error" });
+        else toast({ message: v === "auto" ? `Order ${r.line.orderId} back to auto owner` : `Order ${r.line.orderId} now belongs to ${name(v)}` });
       }}
     >
       <option value="auto">Auto{override ? "" : `: ${name(r.owner)}`}</option>
@@ -93,7 +94,7 @@ function Pills({ r }: { r: LineResult }) {
   return (
     <>
       {r.excluded ? <Pill kind="neutral">Cancelled</Pill> : null}
-      {r.refund > 0 ? <Pill kind="refund">{r.refundFromAdjustments > 0 ? "Late refund" : "Refunded"}</Pill> : null}
+      {r.refund > 0 ? <Pill kind="refund">{r.clawback > 0 ? "Late refund" : "Refunded"}</Pill> : null}
       {r.owner !== SELF_OWNER ? (
         <Pill kind="consignor" title={r.ownerSource === "tag" ? "Matched by tag" : "Set by you"}>
           Consigned

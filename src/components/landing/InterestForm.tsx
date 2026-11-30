@@ -33,10 +33,12 @@ const PLAN_LABELS: Record<Plan, string> = {
   just_curious: "Just curious for now",
 };
 
+type FieldName = "email" | "sellerType" | "consigns" | "plan";
+
 type Status =
   | { kind: "idle" }
   | { kind: "sending" }
-  | { kind: "error"; message: string; field: "email" | "sellerType" | "consigns" | "plan" | null }
+  | { kind: "error"; message: string; field: FieldName | null; errors?: Partial<Record<FieldName, string>> }
   | { kind: "done"; email: string; position: number };
 
 export function InterestForm() {
@@ -52,10 +54,19 @@ export function InterestForm() {
     e.preventDefault();
     if (status.kind === "sending") return;
     track("pricing_cta_click", { location: "pricing_form", plan: plan || "none" });
-    if (!sellerType) return setStatus({ kind: "error", field: "sellerType", message: "Choose what you sell most." });
-    if (!consigns) return setStatus({ kind: "error", field: "consigns", message: "Tell us whether you sell for consignors." });
-    if (!plan) return setStatus({ kind: "error", field: "plan", message: "Pick the plan you'd consider (or \"Just curious\")." });
-    // Remaining validation (email) happens on the server; its message is shown inline as-is.
+    // Validate every field at once, then move focus to the first one that needs attention.
+    const errors: Partial<Record<FieldName, string>> = {};
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email address.";
+    if (!sellerType) errors.sellerType = "Choose what you sell most.";
+    if (!consigns) errors.consigns = "Tell us whether you sell for consignors.";
+    if (!plan) errors.plan = "Pick the plan you'd consider (or \"Just curious\").";
+    const first = (["email", "sellerType", "consigns", "plan"] as const).find((f) => errors[f]);
+    if (first || !sellerType || !consigns || !plan) {
+      setStatus({ kind: "error", field: first ?? null, message: (first && errors[first]) || "", errors });
+      const form = e.currentTarget;
+      requestAnimationFrame(() => form.querySelector<HTMLElement>(`[name="${first}"]`)?.focus());
+      return;
+    }
 
     setStatus({ kind: "sending" });
     const body: InterestRequest = { email: email.trim(), sellerType, consigns, plan, website, source: "landing" };
@@ -90,14 +101,14 @@ export function InterestForm() {
   if (status.kind === "done") {
     return (
       <div data-testid="interest-success" role="status" className="mt-5 rounded-sm bg-kept-soft p-5 text-kept">
-        <p className="type-heading text-xl">Reserved.</p>
+        <p className="type-heading text-xl">You&apos;re on the list.</p>
         <p className="mt-1 text-base text-ink">
           We&apos;ll email <strong className="font-[650] break-all">{status.email}</strong> once, when {BRAND_NAME} is
           ready.
           {status.position > 0 ? (
             <>
               {" "}
-              You&apos;re number <span className="tnum font-[650]">{status.position}</span> on the founding list.
+              You&apos;re number <span className="tnum font-[650]">{status.position}</span> on the early-access list.
             </>
           ) : null}
         </p>
@@ -106,7 +117,7 @@ export function InterestForm() {
   }
 
   const err = status.kind === "error" ? status : null;
-  const fieldError = (f: NonNullable<Extract<Status, { kind: "error" }>["field"]>) => (err?.field === f ? err.message : null);
+  const fieldError = (f: FieldName) => err?.errors?.[f] ?? (err?.field === f ? err.message : null);
 
   return (
     <form data-testid="interest-form" noValidate onSubmit={onSubmit} className="mt-5 space-y-5">
@@ -180,7 +191,7 @@ export function InterestForm() {
         />
       </div>
 
-      {err && err.field === null ? (
+      {err && err.field === null && err.message ? (
         <p role="alert" className="flex items-start gap-1.5 text-sm text-negative">
           <ErrorIcon />
           <span>{err.message}</span>
@@ -193,10 +204,10 @@ export function InterestForm() {
           variant="primary"
           data-testid="interest-submit"
           loading={status.kind === "sending"}
-          loadingLabel="Reserving…"
+          loadingLabel="Joining…"
           className="w-full sm:w-auto"
         >
-          Reserve founding price
+          Join the early-access list
         </Button>
         <p className="mt-2 text-sm text-ink-3">No card required. We&apos;ll email you once when it&apos;s ready.</p>
       </div>

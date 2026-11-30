@@ -4,6 +4,8 @@ import { ButtonLink, type ButtonSize, type ButtonVariant } from "@/components/ui
 import { track } from "@/lib/analytics";
 
 export const DEMO_HREF = "/app?demo=1";
+/** Demo that opens straight on Marcus's statement (late-refund clawback visible). */
+export const DEMO_STATEMENT_HREF = "/app?demo=1&open=marcus";
 
 /** Link into the demo workspace. Fires cta_demo_click with where on the page it was clicked. */
 export function DemoLink({

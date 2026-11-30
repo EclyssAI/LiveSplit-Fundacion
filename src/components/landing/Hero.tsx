@@ -23,7 +23,7 @@ export function Hero() {
             <DemoLink location="hero" testId="cta-demo">
               Try the live demo
             </DemoLink>
-            <PricingLink location="hero">Reserve founding price</PricingLink>
+            <PricingLink location="hero">Join the early-access list</PricingLink>
           </div>
           <p className="mt-4 text-sm text-ink-3">No account. No extension. Your file is read in your browser.</p>
         </div>

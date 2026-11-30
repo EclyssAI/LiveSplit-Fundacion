@@ -142,6 +142,7 @@ export function SplitEditor({ consignor, balance, compact = false }: SplitEditor
       <p id={`${id}-rule`} className="text-sm text-ink-2">
         {ruleSentence(consignor)}
       </p>
+      <p className="text-sm text-ink-3">Applies to every imported sale, including weeks you&rsquo;ve already paid.</p>
       {error ? (
         <p role="alert" className="text-sm text-negative">
           {error}

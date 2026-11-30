@@ -11,6 +11,7 @@ export type PillKind =
   | "clawback"
   | "consignor"
   | "fixed"
+  | "error"
   | "complete"
   | "neutral";
 
@@ -24,6 +25,7 @@ const styles: Record<PillKind, string> = {
   clawback: "bg-negative-soft text-negative",
   consignor: "bg-consignor-soft text-consignor",
   fixed: "bg-kept-soft text-kept",
+  error: "bg-negative-soft text-negative",
   complete: "bg-kept-soft text-kept",
   neutral: "bg-sunken text-ink-2 border border-line",
 };
@@ -38,6 +40,7 @@ const defaults: Record<PillKind, string> = {
   clawback: "Clawback",
   consignor: "Consignor",
   fixed: "Fixed",
+  error: "Not imported",
   complete: "Complete",
   neutral: "",
 };
@@ -61,6 +64,7 @@ function Icon({ kind }: { kind: PillKind }) {
       );
     case "review":
     case "incomplete":
+    case "error":
       return (
         <svg {...common}>
           <circle cx="8" cy="8" r="6.25" stroke="currentColor" strokeWidth="1.5" />

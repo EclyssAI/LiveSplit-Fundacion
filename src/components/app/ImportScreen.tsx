@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   CANONICAL_FIELDS,
   FIELD_LABELS,
@@ -9,11 +9,14 @@ import {
   type CanonicalField,
   type ColumnMapping,
   type ImportOutcome,
+  suggestConsignorTags,
   type ImportPreview,
   type Issue,
+  type Workspace,
 } from "@/core";
 import { Button, ButtonLink, cn, Dialog, Pill, Select, useToast } from "@/components/ui";
-import { actions, commit, loadSample, previewFile, useWorkspace } from "@/lib/workspace-store";
+import { actions, commit, ledgerFor, loadSample, previewCommit, previewFile, resetWorkspace, useWorkspace } from "@/lib/workspace-store";
+import { StartOwnDataDialog } from "./StartOwnData";
 import { PageHeader, PageSkeleton, Panel } from "./AppShell";
 import { formatDate, plural } from "./format";
 
@@ -32,7 +35,7 @@ function IssueList({ issues, testId }: { issues: Issue[]; testId?: string }) {
   const warnings = issues.filter((i) => i.severity === "warning");
   const info = issues.filter((i) => i.severity === "info");
   if (!issues.length) return <p className="text-base text-ink-2" data-testid={testId}>Nothing to review. Every row was read cleanly.</p>;
-  const group = (title: string, list: Issue[], kind: "refund" | "review" | "neutral", word: string) =>
+  const group = (title: string, list: Issue[], kind: "error" | "review" | "neutral", word: string) =>
     list.length ? (
       <div>
         <h3 className="mb-2 text-sm type-label text-ink-2">
@@ -40,7 +43,7 @@ function IssueList({ issues, testId }: { issues: Issue[]; testId?: string }) {
         </h3>
         <ul className="flex flex-col divide-y divide-line rounded-sm border border-line">
           {list.map((i, idx) => (
-            <li key={`${i.code}-${i.row ?? idx}-${idx}`} className={cn("flex items-start gap-3 px-3 py-2.5 text-table", kind === "refund" && "border-l-[3px] border-l-negative", kind === "review" && "border-l-[3px] border-l-warning")}>
+            <li key={`${i.code}-${i.row ?? idx}-${idx}`} className={cn("flex items-start gap-3 px-3 py-2.5 text-table", kind === "error" && "border-l-[3px] border-l-negative", kind === "review" && "border-l-[3px] border-l-warning")}>
               <Pill kind={kind} className="mt-[-1px] hidden sm:inline-flex" plain={kind === "neutral"}>
                 {word}
               </Pill>
@@ -52,7 +55,7 @@ function IssueList({ issues, testId }: { issues: Issue[]; testId?: string }) {
     ) : null;
   return (
     <div className="flex flex-col gap-5" data-testid={testId}>
-      {group("Rejected rows", errors, "refund", "Not imported")}
+      {group("Rejected rows", errors, "error", "Not imported")}
       {group("Check these rows", warnings, "review", "Needs review")}
       {info.length > 8 ? (
         <details>
@@ -211,18 +214,77 @@ function RowsPreview({ preview, mapping }: { preview: ImportPreview; mapping: Co
   );
 }
 
+function summarise(o: ImportOutcome, matchedRefunds: number, future: boolean): string {
+  const b = o.batch;
+  if (b.accepted + b.adjustments === 0 && b.duplicates > 0) {
+    return future ? "Everything in this file is already imported. 0 new rows would be added." : "This week is already imported. 0 new rows added.";
+  }
+  const parts = [`${future ? "Will import " : ""}${plural(b.accepted, "sale")}`];
+  if (b.adjustments) parts.push(plural(b.adjustments, "refund or tip row", "refund or tip rows"));
+  if (b.duplicates) parts.push(`${future ? "skip " : ""}${plural(b.duplicates, "duplicate")}${future ? "" : " skipped"}`);
+  if (b.rejected) parts.push(`${future ? "reject " : ""}${plural(b.rejected, "row")}${future ? "" : " rejected"}`);
+  const matched = b.adjustments ? ` ${plural(matchedRefunds, "refund")} matched${future ? " to an earlier sale" : ""}.` : "";
+  return `${parts.join(", ")}.${matched}`;
+}
+
+function countMatchedRefunds(o: ImportOutcome): number {
+  return ledgerFor(o.workspace).adjustments.filter((a) => a.adjustment.importId === o.batch.id && a.adjustment.kind === "refund" && a.matchedLineId).length;
+}
+
+function TagSuggestions({ workspace }: { workspace: Workspace }) {
+  const tags = suggestConsignorTags(workspace);
+  if (!tags.length) return null;
+  return (
+    <div className="mt-6 rounded-sm border border-consignor/30 bg-consignor-soft px-4 py-3" data-testid="tag-suggestions">
+      <h3 className="text-base type-label text-ink">Consignor tags found in your item titles</h3>
+      <ul className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
+        {tags.map((t) => (
+          <li key={t.tag} className="text-base">
+            Found <span className="type-label">[{t.tag}]</span> on {plural(t.lines, "item")}.{" "}
+            <Link href={`/app/consignors?tag=${encodeURIComponent(t.tag)}#add`} className="type-label text-ink underline underline-offset-4">
+              Add consignor
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ImportScreen() {
-  const { ready, workspace, ledger } = useWorkspace();
+  const { ready, workspace, isDemo } = useWorkspace();
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
-  const [drag, setDrag] = useState<string | null>(null);
+  const previewHeading = useRef<HTMLHeadingElement>(null);
+  const resultHeading = useRef<HTMLHeadingElement>(null);
+  const [drag, setDrag] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [mapping, setMapping] = useState<ColumnMapping>({});
   const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null);
+  // Own file chosen while the sample workspace is loaded: ask before clearing it.
+  const [pendingOwn, setPendingOwn] = useState<File | "reset" | null>(null);
+
+  const inSample = isDemo && workspace.lines.length > 0;
+  const problems = preview ? validateMapping(mapping, preview.parsed.headers) : [];
+  // Dry run: exactly what Confirm would do, without applying it.
+  const dry = useMemo(() => {
+    if (!preview || outcome || validateMapping(mapping, preview.parsed.headers).length) return null;
+    const r = previewCommit(preview, mapping);
+    return r.ok ? { outcome: r.value, matched: countMatchedRefunds(r.value), error: null } : { outcome: null, matched: 0, error: r.error };
+    // workspace is a dependency: duplicates depend on what is already imported
+  }, [preview, mapping, outcome, workspace]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (preview && !outcome) previewHeading.current?.focus();
+  }, [preview, outcome]);
+  useEffect(() => {
+    if (outcome) resultHeading.current?.focus();
+  }, [outcome]);
 
   const accept = (pv: ImportPreview) => {
     setPreview(pv);
@@ -250,8 +312,17 @@ export function ImportScreen() {
     }
   }
 
+  function chooseOwnFile(files: File[]) {
+    const f = files[0];
+    if (!f) return;
+    setNote(files.length > 1 ? `Import one weekly file at a time. Reading ${f.name} now; add the others after.` : null);
+    if (inSample) setPendingOwn(f);
+    else void readFile(f);
+  }
+
   async function readSample(key: SampleKey) {
     setError(null);
+    setNote(null);
     setBusy("Reading sample file…");
     const r = await loadSample(key);
     setBusy(null);
@@ -261,23 +332,40 @@ export function ImportScreen() {
 
   function onDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
-    setDrag(null);
-    const files = Array.from(e.dataTransfer.files);
-    const f = files[0];
-    if (f) void readFile(f);
+    setDrag(false);
+    chooseOwnFile(Array.from(e.dataTransfer.files));
+  }
+
+  function confirmImport() {
+    if (!preview || problems.length) return;
+    const r = commit(preview, mapping);
+    if (r.ok) {
+      setOutcome(r.value);
+      setCommitError(null);
+      toast({ message: `Imported ${preview.fileName}` });
+    } else setCommitError(r.error);
   }
 
   if (!ready) return <PageSkeleton />;
 
-  const problems = preview ? validateMapping(mapping, preview.parsed.headers) : [];
-  const matchedRefunds = outcome
-    ? ledger.adjustments.filter((a) => a.adjustment.importId === outcome.batch.id && a.adjustment.kind === "refund" && a.matchedLineId).length
-    : 0;
-  const nothingNew = outcome ? outcome.batch.accepted + outcome.batch.adjustments === 0 && outcome.batch.duplicates > 0 : false;
+  const allAuto = preview ? preview.detected.missingRequired.length === 0 && problems.length === 0 : false;
+  const matchedAfter = outcome ? countMatchedRefunds({ ...outcome, workspace }) : 0;
+  const dryOutcome = dry?.outcome ?? null;
+  const dryMatched = dry?.matched ?? 0;
 
   return (
     <>
       <PageHeader title="Import" meta="Your Whatnot weekly orders CSV is read in this browser. Buyer columns are dropped." />
+
+      {inSample && (!preview || outcome) ? (
+        <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 text-base" data-testid="sample-import-note">
+          <Pill kind="sample">Sample data</Pill>
+          <p className="min-w-0 flex-1 text-ink-2">The sample files below add to the sample workspace. Your own file starts a clean one.</p>
+          <Button size="sm" onClick={() => setPendingOwn("reset")}>
+            Start with your own data
+          </Button>
+        </div>
+      ) : null}
 
       {!preview || outcome ? (
         <section aria-labelledby="drop-title" className="flex flex-col gap-4">
@@ -287,20 +375,17 @@ export function ImportScreen() {
           <div
             onDragOver={(e) => {
               e.preventDefault();
-              const name = e.dataTransfer.items?.[0]?.kind === "file" ? "your file" : "file";
-              setDrag(name);
+              setDrag(true);
             }}
-            onDragLeave={() => setDrag(null)}
+            onDragLeave={() => setDrag(false)}
             onDrop={onDrop}
             className={cn(
               "flex min-h-44 flex-col items-center justify-center gap-3 rounded-sm px-6 py-8 text-center transition-colors duration-[var(--motion-fast)]",
               drag ? "border-2 border-solid border-ink bg-sunken shadow-drag" : "border-[1.5px] border-dashed border-line-strong bg-surface",
             )}
           >
-            <p className="type-heading text-lg text-ink">
-              {drag ? "Release to read the file" : busy ? busy : "Drop your Whatnot weekly orders CSV"}
-            </p>
-            <p className="text-sm text-ink-3">CSV up to 5 MB. Excel and Sheets files: use File → Download → CSV first.</p>
+            <p className="type-heading text-lg text-ink">{drag ? "Release to read the file" : busy ? busy : "Drop your Whatnot weekly orders CSV"}</p>
+            <p className="text-sm text-ink-3">One weekly file at a time, CSV up to 5 MB. From Excel or Sheets: File → Download → CSV.</p>
             <input
               ref={inputRef}
               id="file-input"
@@ -311,8 +396,7 @@ export function ImportScreen() {
               aria-label="Choose a CSV file"
               data-testid="file-input"
               onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void readFile(f);
+                chooseOwnFile(Array.from(e.target.files ?? []));
                 e.target.value = "";
               }}
             />
@@ -323,6 +407,7 @@ export function ImportScreen() {
               {busy ?? ""}
             </div>
           </div>
+          {note ? <p className="text-base text-ink-2">{note}</p> : null}
           {error ? (
             <p role="alert" className="flex items-start gap-2 rounded-sm border-2 border-negative bg-surface px-4 py-3 text-base text-negative" data-testid="import-error">
               {error}
@@ -333,7 +418,7 @@ export function ImportScreen() {
             <summary className="cursor-pointer type-label text-ink">Where do I find this file?</summary>
             <p className="mt-2 max-w-[70ch]">
               In Whatnot&rsquo;s Seller Hub on the web, open Financials, then Statements, and download the weekly orders report as CSV. A new one
-              is posted every Monday. You can import several weeks; each becomes its own batch, and rows you already imported are skipped.
+              is posted every Monday. Import one weekly file at a time; rows you already imported are skipped.
             </p>
           </details>
 
@@ -362,17 +447,18 @@ export function ImportScreen() {
       ) : null}
 
       {outcome ? (
-        <Panel className="mt-6" title={`Imported ${outcome.batch.fileName}`} id="result" data-testid="import-result">
-          <p className="type-heading text-xl text-ink" role="status">
-            {nothingNew
-              ? "This week is already imported. 0 new rows added."
-              : `${plural(outcome.batch.accepted, "sale")}, ${plural(outcome.batch.adjustments, "refund or tip row", "refund or tip rows")}. ${plural(matchedRefunds, "refund")} matched.`}
+        <section aria-labelledby="result-title" className="mt-6 rounded-md border border-line bg-surface px-4 py-5 sm:px-6" data-testid="import-result">
+          <h2 id="result-title" ref={resultHeading} tabIndex={-1} className="type-heading text-lg text-ink-2 outline-none">
+            Imported {outcome.batch.fileName}
+          </h2>
+          <p className="mt-1 type-heading text-xl text-ink" role="status">
+            {summarise(outcome, matchedAfter, false)}
           </p>
           <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-5">
             {[
               ["Sales accepted", outcome.batch.accepted],
               ["Refund / tip rows", outcome.batch.adjustments],
-              ["Refunds matched", matchedRefunds],
+              ["Refunds matched", matchedAfter],
               ["Duplicates skipped", outcome.batch.duplicates],
               ["Rejected", outcome.batch.rejected],
             ].map(([k, v]) => (
@@ -382,11 +468,7 @@ export function ImportScreen() {
               </div>
             ))}
           </dl>
-          {outcome.batch.duplicates > 0 ? (
-            <p className="mt-3 text-base text-ink-2">
-              {plural(outcome.batch.duplicates, "row")} {outcome.batch.duplicates === 1 ? "was" : "were"} already imported, skipped so nothing is counted twice.
-            </p>
-          ) : null}
+          <TagSuggestions workspace={workspace} />
           <div className="mt-6">
             <h3 className="mb-3 type-heading text-lg">Row issues</h3>
             <IssueList issues={outcome.issues} testId="import-issues" />
@@ -397,86 +479,96 @@ export function ImportScreen() {
             </ButtonLink>
             <ButtonLink href="/app/consignors">Open consignors</ButtonLink>
           </div>
-        </Panel>
+        </section>
       ) : null}
 
       {preview && !outcome ? (
         <div className="flex flex-col gap-6" data-testid="import-preview">
-          <Panel
-            title={preview.fileName}
-            id="preview"
-            actions={
-              <Button
-                size="sm"
-                variant="quiet"
-                onClick={() => {
-                  setPreview(null);
-                  setError(null);
-                }}
-              >
+          <section aria-labelledby="preview-title" className="rounded-md border border-line bg-surface">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-4 py-3 sm:px-6">
+              <h2 id="preview-title" ref={previewHeading} tabIndex={-1} className="min-w-0 break-all type-heading text-lg outline-none">
+                {preview.fileName}
+              </h2>
+              <Button size="sm" variant="quiet" onClick={() => setPreview(null)}>
                 Choose another file
               </Button>
-            }
-          >
-            <p className="text-base text-ink-2">
-              {plural(preview.parsed.rows.length, "row")}, {plural(preview.parsed.headers.length, "column")}. {plural(Object.keys(preview.detected.mapping).length, "column")} matched automatically.
-            </p>
-            {preview.parsed.errors.length ? (
-              <ul className="mt-3 flex flex-col gap-1 text-base text-warning">
-                {preview.parsed.errors.map((e) => (
-                  <li key={e}>{e}</li>
-                ))}
-              </ul>
-            ) : null}
-            {preview.detected.ignoredHeaders.length ? (
-              <p className="mt-3 text-base text-ink-2" data-testid="ignored-columns">
-                <span className="type-label text-ink">Not stored: </span>
-                <span className="break-words">{preview.detected.ignoredHeaders.join(", ")}.</span> Buyer details stay out of your workspace.
+            </div>
+            <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5" data-testid="dry-run">
+              <p className="text-base text-ink-2">
+                {plural(preview.parsed.rows.length, "row")}, {plural(preview.parsed.headers.length, "column")}.{" "}
+                {plural(Object.keys(preview.detected.mapping).length, "column")} matched automatically.
               </p>
-            ) : null}
-          </Panel>
+              {dryOutcome ? (
+                <p className="type-heading text-xl text-ink" data-testid="dry-run-summary">
+                  {summarise(dryOutcome, dryMatched, true)}
+                </p>
+              ) : dry?.error ? (
+                <p className="text-base text-negative">{dry.error}</p>
+              ) : (
+                <p className="text-base text-warning">Match the required columns to see what this file will import.</p>
+              )}
+              {preview.parsed.errors.length ? (
+                <ul className="flex flex-col gap-1 text-base text-warning">
+                  {preview.parsed.errors.map((e) => (
+                    <li key={e}>{e}</li>
+                  ))}
+                </ul>
+              ) : null}
+              {preview.detected.ignoredHeaders.length ? (
+                <p className="text-base text-ink-2" data-testid="ignored-columns">
+                  <span className="type-label text-ink">Not stored: </span>
+                  <span className="break-words">{preview.detected.ignoredHeaders.join(", ")}.</span> Buyer details stay out of your workspace.
+                </p>
+              ) : null}
+              {dryOutcome ? (
+                <div>
+                  <h3 className="mb-3 type-heading text-lg">Row issues before you confirm</h3>
+                  <IssueList issues={dryOutcome.issues} testId="preview-issues" />
+                </div>
+              ) : null}
+            </div>
+          </section>
 
-          <Panel title="Match your columns" id="mapping">
-            <MappingEditor preview={preview} mapping={mapping} onChange={setMapping} />
-          </Panel>
+          <details className="group rounded-md border border-line bg-surface" open={!allAuto || undefined}>
+            <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 sm:px-6">
+              <span className="type-heading text-lg">Match your columns</span>
+              <span className="text-sm text-ink-2">
+                {allAuto ? `All required columns matched. ${plural(Object.keys(mapping).length, "field")} mapped.` : "Check the highlighted fields"}
+              </span>
+            </summary>
+            <div className="border-t border-line px-4 py-4 sm:px-6">
+              <MappingEditor preview={preview} mapping={mapping} onChange={setMapping} />
+            </div>
+          </details>
 
           <Panel title="First rows" id="rows">
             <RowsPreview preview={preview} mapping={mapping} />
           </Panel>
 
-          <div className="flex flex-col gap-3 rounded-md border border-line bg-surface px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <div className="text-base">
+          {/* Sticky confirm bar: above the mobile tab bar, at the viewport bottom on desktop */}
+          <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 flex flex-col gap-3 rounded-md border border-ink bg-surface px-4 py-3 shadow-float sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:bottom-4">
+            <div className="min-w-0 text-base">
               {problems.length ? (
                 <ul className="flex flex-col gap-1 text-negative" role="alert">
                   {problems.map((p) => (
                     <li key={p}>{p}</li>
                   ))}
                 </ul>
-              ) : (
-                <p className="text-ink-2">Columns look right. Rows already in your workspace will be skipped.</p>
-              )}
+              ) : dryOutcome ? (
+                <p className="text-ink">{summarise(dryOutcome, dryMatched, true)}</p>
+              ) : null}
               {commitError ? (
                 <p role="alert" className="mt-1 text-negative">
                   {commitError}
                 </p>
               ) : null}
             </div>
-            <Button
-              variant="primary"
-              data-testid="mapping-confirm"
-              aria-disabled={problems.length > 0 || undefined}
-              onClick={() => {
-                if (problems.length) return;
-                const r = commit(preview, mapping);
-                if (r.ok) {
-                  setOutcome(r.value);
-                  setCommitError(null);
-                  toast({ message: `Imported ${preview.fileName}` });
-                } else setCommitError(r.error);
-              }}
-            >
-              Confirm import
-            </Button>
+            <div className="flex shrink-0 gap-3">
+              <Button onClick={() => setPreview(null)}>Cancel</Button>
+              <Button variant="primary" data-testid="mapping-confirm" aria-disabled={problems.length > 0 || undefined} onClick={confirmImport}>
+                Confirm import
+              </Button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -503,11 +595,24 @@ export function ImportScreen() {
           </ul>
         )}
         {workspace.imports.length ? (
-          <p className="mt-4 text-sm text-ink-3">
-            Removing a file removes its rows and any costs or owners you set on them. <Link href="/app" className="underline underline-offset-4">Back to overview</Link>
-          </p>
+          <p className="mt-4 text-sm text-ink-3">Removing a file removes its rows and any costs or owners you set on them.</p>
         ) : null}
       </Panel>
+
+      <StartOwnDataDialog
+        open={pendingOwn !== null}
+        onClose={() => setPendingOwn(null)}
+        confirmLabel={pendingOwn instanceof File ? "Clear sample data and import" : "Clear sample data"}
+        onConfirm={() => {
+          const f = pendingOwn;
+          setPendingOwn(null);
+          resetWorkspace();
+          setPreview(null);
+          setOutcome(null);
+          toast({ message: "Sample data cleared" });
+          if (f instanceof File) void readFile(f);
+        }}
+      />
 
       <Dialog
         open={!!removing}

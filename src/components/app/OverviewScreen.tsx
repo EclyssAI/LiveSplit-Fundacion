@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ledgerToCsv, type Ledger } from "@/core";
 import { Button, ButtonLink, cn, displayMoney, MoneyValue, Pill, SplitRail, useToast } from "@/components/ui";
+import { track } from "@/lib/analytics";
 import { startDemo, useWorkspace } from "@/lib/workspace-store";
 import { EmptyState, PageHeader, PageSkeleton, Panel } from "./AppShell";
 import { downloadBlob } from "./download";
@@ -169,6 +170,7 @@ export function OverviewScreen({ demoLoading = false, demoError = null }: { demo
           <Button
             onClick={() => {
               downloadBlob(ledgerToCsv(ledger, ownerName), "livesplit-ledger.csv", "text/csv;charset=utf-8");
+              track("export_csv", { kind: "ledger" });
               toast({ message: "Ledger exported" });
             }}
           >

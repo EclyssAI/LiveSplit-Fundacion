@@ -5,19 +5,18 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { BASE_LABELS, bpsToPercentString, parseMoney, statementToCsv, statementToPdf, type ConsignorResult, type LineResult } from "@/core";
 import { AffixInput, Button, ButtonLink, cn, Field, Input, MoneyValue, Pill, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
-import { actions, useWorkspace } from "@/lib/workspace-store";
+import { actions, SHOP_NAME_KEY, useWorkspace } from "@/lib/workspace-store";
 import { EmptyState, PageSkeleton, Panel } from "./AppShell";
 import { downloadBlob, slug } from "./download";
 import { formatDate, formatPeriod, plural, splitLabel, todayIso } from "./format";
 import { SplitEditor } from "./SplitEditor";
 
-export const SHOP_NAME_KEY = "livesplit.shopName";
-
+/** Shop name from Settings; "" when unset (the PDF then omits "from …"). */
 function readShopName(): string {
   try {
-    return localStorage.getItem(SHOP_NAME_KEY)?.trim() || "your seller";
+    return localStorage.getItem(SHOP_NAME_KEY)?.trim() ?? "";
   } catch {
-    return "your seller";
+    return "";
   }
 }
 
@@ -33,7 +32,7 @@ function LineStatus({ r }: { r: LineResult }) {
 function LateRefund({ r }: { r: LineResult }) {
   if (r.clawback <= 0) return null;
   return (
-    <span className="mt-1 inline-flex items-center gap-2">
+    <span className="mt-1 inline-flex items-center gap-2" data-testid="late-refund">
       <Pill kind="refund">Late refund</Pill>
       <MoneyValue cents={r.clawback} deduction tone="negative" />
     </span>
@@ -191,50 +190,85 @@ export function StatementScreen() {
         </a>
       </div>
 
-      <section aria-labelledby="summary-title" className="print-avoid-break rounded-md border border-line bg-surface px-5 py-5 sm:px-6">
-        <h2 id="summary-title" className="sr-only">
-          Summary
-        </h2>
-        <dl className="grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
-          <div>
-            <dt className="text-sm text-ink-2">Items sold</dt>
-            <dd className="text-xl type-figure-lg">{cr.itemsSold}</dd>
-          </div>
-          <div>
-            <dt className="text-sm text-ink-2">Sold</dt>
-            <dd>
-              <MoneyValue cents={cr.gross} size="xl" />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-sm text-ink-2">Split base</dt>
-            <dd>
-              <MoneyValue cents={cr.splitBase} size="xl" animate />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-sm text-ink-2">Owed ({rulePct})</dt>
-            <dd>
-              <MoneyValue cents={cr.owed} tone="consignor" size="xl" animate />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-sm text-ink-2">Late refunds</dt>
-            <dd>
-              <MoneyValue cents={cr.clawbacks} deduction size="xl" data-testid="statement-clawbacks" />
-            </dd>
-          </div>
-          <div>
-            <dt className="text-sm text-ink-2">Paid</dt>
-            <dd>
-              <MoneyValue cents={cr.paid} deduction tone="ink" size="xl" />
-            </dd>
-          </div>
-        </dl>
+      <section aria-labelledby="summary-title" className="print-avoid-break grid gap-6 rounded-md border border-line bg-surface px-5 py-5 sm:px-6 lg:grid-cols-[1fr_minmax(22rem,28rem)]">
+        <div>
+          <h2 id="summary-title" className="type-heading text-lg">
+            How the balance adds up
+          </h2>
+          <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-3 text-base sm:grid-cols-3 lg:grid-cols-1">
+            <div>
+              <dt className="text-sm text-ink-2">Items sold</dt>
+              <dd className="type-figure">{cr.itemsSold}</dd>
+            </div>
+            <div>
+              <dt className="text-sm text-ink-2">Sales after refunds</dt>
+              <dd>
+                <MoneyValue cents={cr.gross} />
+              </dd>
+            </div>
+            <div>
+              <dt className="text-sm text-ink-2">Split base ({BASE_LABELS[c.rule.base].toLowerCase()})</dt>
+              <dd>
+                <MoneyValue cents={cr.splitBase} animate />
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <table className="w-full self-start text-base" data-testid="statement-summary">
+          <caption className="sr-only">Owed minus paid equals balance</caption>
+          <tbody>
+            {cr.clawbacks > 0 ? (
+              <>
+                <tr>
+                  <th scope="row" className="py-1.5 pr-4 text-left type-ui text-ink-2">
+                    {rulePct} share before late refunds
+                  </th>
+                  <td className="py-1.5 text-right">
+                    {/* engine fields only: owed + clawbacks = share before the later report's refunds */}
+                    <MoneyValue cents={cr.owed + cr.clawbacks} tone="consignor" animate />
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row" className="py-1.5 pr-4 text-left type-ui text-ink-2">
+                    Late refunds
+                  </th>
+                  <td className="py-1.5 text-right">
+                    <MoneyValue cents={cr.clawbacks} deduction data-testid="statement-clawbacks" />
+                  </td>
+                </tr>
+              </>
+            ) : null}
+            <tr className={cr.clawbacks > 0 ? "border-t border-line" : undefined}>
+              <th scope="row" className="py-1.5 pr-4 text-left type-label">
+                Owed ({rulePct} of split base)
+              </th>
+              <td className="py-1.5 text-right">
+                <MoneyValue cents={cr.owed} tone="consignor" animate className="type-figure" />
+              </td>
+            </tr>
+            <tr>
+              <th scope="row" className="py-1.5 pr-4 text-left type-ui text-ink-2">
+                Paid
+              </th>
+              <td className="py-1.5 text-right">
+                <MoneyValue cents={cr.paid} deduction tone="ink" />
+              </td>
+            </tr>
+            <tr className="border-t-2 border-ink">
+              <th scope="row" className="pt-2.5 pr-4 text-left type-label">
+                {negative ? "Balance (deduct from next payout)" : "Balance owed"}
+              </th>
+              <td className="pt-2.5 text-right">
+                <MoneyValue cents={cr.balance} tone="consignor" size="lg" animate className="type-figure-lg" />
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        {cr.clawbacks === 0 ? <span className="sr-only" data-testid="statement-clawbacks">$0.00</span> : null}
         {cr.clawbacks > 0 ? (
-          <p className="mt-4 text-sm text-ink-2">
-            Late refunds are refunds from a later report on sales already counted here. They are already taken out of Owed; if you paid out before the refund, the
-            difference comes off the next payout.
+          <p className="text-sm text-ink-2 lg:col-span-2">
+            Late refunds come from a later report on sales already on this statement. If you paid before the refund arrived, the difference comes
+            off the next payout.
           </p>
         ) : null}
       </section>

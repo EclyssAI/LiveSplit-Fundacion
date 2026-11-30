@@ -4,7 +4,7 @@ import { H2, SECTION, WRAP } from "./styles";
 const STEPS = [
   {
     title: "Upload",
-    body: "Export the weekly orders report from Seller Hub and drop the CSV in. Several weeks at once is fine.",
+    body: "Export the weekly orders report from Seller Hub and drop the CSV in. Import one weekly file at a time; rows you already imported are skipped.",
   },
   {
     title: "Understand",

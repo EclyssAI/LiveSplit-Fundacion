@@ -9,7 +9,7 @@ const FAQ: { id?: string; q: string; a: string }[] = [
   {
     id: "faq-data",
     q: "Where does my data go?",
-    a: "In the demo, your file is read and processed in your browser and saved in this browser's local storage. Buyer names and addresses are dropped on import. The founding-price form stores only the email and answers you submit.",
+    a: "In the demo, your file is read and processed in your browser and saved in this browser's local storage. Buyer names and addresses are dropped on import. The early-access form stores only the email and answers you submit.",
   },
   {
     q: "Which files work?",

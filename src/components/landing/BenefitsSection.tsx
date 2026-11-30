@@ -39,7 +39,7 @@ export function BenefitsSection() {
       body: "A refund that lands in a later week attaches to the original sale and comes off that consignor's balance.",
       proof: late ? (
         <span className="flex flex-wrap items-center gap-2">
-          <Pill kind="clawback" />
+          <Pill kind="clawback">Late refund</Pill>
           <MoneyValue cents={late.clawback} deduction size="base" />
           <span className="order-id text-sm text-ink-2">{late.line.orderId}</span>
         </span>
