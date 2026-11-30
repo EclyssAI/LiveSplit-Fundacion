@@ -218,11 +218,11 @@ export function SplitRail({
                 <th
                   scope="row"
                   className={cn(
-                    "whitespace-nowrap py-1.5 pr-3 text-left align-middle text-sm sm:text-base",
+                    "py-1.5 pr-3 text-left align-middle text-sm sm:whitespace-nowrap sm:text-base",
                     isFinal ? "type-label pt-3 text-ink" : "type-ui text-ink-2 max-sm:type-dense",
                   )}
                 >
-                  <span className="block truncate">{s.label}</span>
+                  <span className="block leading-tight">{s.label}</span>
                 </th>
                 <td className={cn("relative py-1.5 align-middle", isFinal && "pt-3")} aria-hidden>
                   <div className="relative h-5">

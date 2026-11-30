@@ -139,10 +139,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <Pill kind="sample" className="border border-surface/40">
                 Sample data
               </Pill>
-              <p className="min-w-0 flex-1">You&rsquo;re looking at sample data. Nothing here is a real seller or consignor.</p>
+              <p className="order-last w-full sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
+                You&rsquo;re looking at sample data. Nothing here is a real seller or consignor.
+              </p>
               <Link
                 href="/app/import"
-                className="touch-target inline-flex h-8 items-center rounded-sm bg-surface px-3 type-label text-ink hover:bg-sunken"
+                className="touch-target ml-auto inline-flex h-8 items-center rounded-sm bg-surface px-3 type-label text-ink hover:bg-sunken sm:ml-0"
               >
                 Upload your CSV
               </Link>
