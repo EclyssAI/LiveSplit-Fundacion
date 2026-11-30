@@ -14,7 +14,7 @@ type NoteKey = "strip" | "order" | "refund" | "balance";
 
 const NOTES: { key: NoteKey; text: string }[] = [
   { key: "strip", text: "Who, which week, which rule." },
-  { key: "balance", text: "Running balance, carried forward." },
+  { key: "balance", text: "One balance across every week you import." },
   { key: "order", text: "Every line is a Whatnot Order ID." },
   { key: "refund", text: "Late refund from the next week's file, clawed back automatically." },
 ];

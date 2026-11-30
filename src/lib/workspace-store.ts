@@ -193,7 +193,17 @@ export function commit(preview: ImportPreview, mapping: ColumnMapping): Result<I
   try {
     ensureLoaded();
     const out = commitImport(snapshot.workspace, preview, mapping);
-    setWorkspace(out.workspace);
+    // A bundled sample file turns the workspace into sample data, so the banner shows and a later
+    // real upload asks to start clean instead of mixing (re-audit N1).
+    const sample = /^synthetic-/.test(preview.fileName);
+    if (sample) {
+      try {
+        localStorage.setItem(DEMO_FLAG, "1");
+      } catch {
+        /* ignore */
+      }
+    }
+    setWorkspace(out.workspace, sample ? { isDemo: true } : {});
     track("mapping_confirmed", { accepted: out.batch.accepted, duplicates: out.batch.duplicates, rejected: out.batch.rejected });
     return ok(out);
   } catch (e) {

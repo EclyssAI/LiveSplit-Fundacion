@@ -23,7 +23,7 @@ export function BenefitsSection() {
   const items: { title: string; body: string; proof: ReactNode }[] = [
     {
       title: "Every consignor, one upload.",
-      body: "Statements for all your consignors come from the same weekly file, each with its own running balance.",
+      body: "Statements for all your consignors come from the same weekly file, each with its own balance across every week you import.",
       proof: consignors.length ? (
         <span className="flex flex-wrap gap-2">
           {consignors.map((c) => (

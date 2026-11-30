@@ -240,7 +240,7 @@ export function StatementScreen() {
             ) : null}
             <tr className={cr.clawbacks > 0 ? "border-t border-line" : undefined}>
               <th scope="row" className="py-1.5 pr-4 text-left type-label">
-                Owed ({rulePct} of split base)
+                Owed ({rulePct} of each item, rounded per item)
               </th>
               <td className="py-1.5 text-right">
                 <MoneyValue cents={cr.owed} tone="consignor" animate className="type-figure" />

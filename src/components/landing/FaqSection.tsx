@@ -13,7 +13,7 @@ const FAQ: { id?: string; q: string; a: string }[] = [
   },
   {
     q: "Which files work?",
-    a: "The weekly orders report CSV from Whatnot Seller Hub. Other spreadsheets saved as CSV work too: you match their columns once. Excel files need to be exported as CSV first.",
+    a: "The weekly orders report CSV from Whatnot Seller Hub. Other spreadsheets saved as CSV work too: we detect common column names and you can match the rest by hand on each import. Excel files need to be exported as CSV first.",
   },
   {
     q: "What does “Estimated” mean?",

@@ -227,7 +227,9 @@ export function computeLine(
         message: `"${line.title}": ${consignor.name}'s split is after costs, but this item has no cost yet. Their share is shown as if the cost were $0 — add the cost before paying.`,
       });
     }
-    if (splitBase < 0) {
+    if (splitBase < 0 && fullRefundByRows) {
+      splitBase = 0; // fully refunded item: nothing to split, shown as a late refund (clawback)
+    } else if (splitBase < 0) {
       issues.push({
         code: "negative_split_base",
         severity: "warning",

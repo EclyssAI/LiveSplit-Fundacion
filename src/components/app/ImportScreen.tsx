@@ -360,7 +360,7 @@ export function ImportScreen() {
       {inSample && (!preview || outcome) ? (
         <div className="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-line bg-surface px-4 py-3 text-base" data-testid="sample-import-note">
           <Pill kind="sample">Sample data</Pill>
-          <p className="min-w-0 flex-1 text-ink-2">The sample files below add to the sample workspace. Your own file starts a clean one.</p>
+          <p className="min-w-0 basis-full text-ink-2 sm:basis-0 sm:flex-1">The sample files below add to the sample workspace. Your own file starts a clean one.</p>
           <Button size="sm" onClick={() => setPendingOwn("reset")}>
             Start with your own data
           </Button>
