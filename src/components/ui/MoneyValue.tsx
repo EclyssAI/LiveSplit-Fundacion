@@ -16,7 +16,8 @@ export interface MoneyValueProps extends Omit<ComponentProps<"span">, "children"
   cents: number;
   /**
    * auto (default): negative → negative hue, zero → ink-3, positive → ink.
-   * kept / consignor: semantic hue for positive values (negatives still turn negative).
+   * kept / consignor: semantic hue for positive values (true negatives still turn negative).
+   * With `deduction`, the tone colours the "−$X" (auto = negative hue, e.g. refunds).
    */
   tone?: MoneyTone;
   /** Show a positive engine magnitude as a deduction: "−$148.32" (display sign only). */
@@ -59,9 +60,13 @@ export function MoneyValue({
   const negative = display < 0;
   const zero = display === 0;
 
+  // Deductions take the segment's semantic tone (consignor blue, fee ink-2…); red is reserved for
+  // genuinely negative results, or deductions with tone "auto" (refunds, clawbacks).
+  const toneIsSemantic = tone !== "auto";
   let color: string;
   if (zero) color = "text-ink-3";
-  else if (negative && tone !== "ink-2" && tone !== "muted") color = "text-negative";
+  else if (deduction && !toneIsSemantic) color = "text-negative";
+  else if (negative && !deduction && tone !== "ink-2" && tone !== "muted") color = "text-negative";
   else
     color = {
       auto: "text-ink",
