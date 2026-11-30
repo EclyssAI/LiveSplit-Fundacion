@@ -14,7 +14,10 @@ Actors: curious visitor, bot spam on forms, malicious CSV (formula/HTML injectio
 | XSS | React escaping only; no `dangerouslySetInnerHTML`; strict CSP (`default-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'`) | `next.config.ts` |
 | CSV/formula injection in exports | cells starting `= + - @ \t \r` prefixed with `'` (engine numbers exempt) | `export.ts` |
 | PDF generation crash | text sanitised to WinAnsi | `export.ts` |
-| Form spam / abuse | Zod validation, 4 KB body cap, honeypot, per-IP rate limit, idempotent email | `api/interest` |
+| Form spam / abuse | Zod validation, streamed 4 KB body cap (aborts large bodies), honeypot (fake success, nothing stored), per-IP rate limit, idempotent email | `api/interest`, `server/store.ts` |
+| Cross-site posts (CSRF-style spam) | `Content-Type: application/json` required (415) + Origin must match Host (403) | `checkJsonSameOrigin` |
+| Duplicate counting via re-mapping | raw-row fingerprint independent of mapping | `normalize.ts` |
+| Lost edits across tabs | `storage` event → reload validated workspace | `workspace-store.ts` |
 | Event pollution | enum event names, anonymous id regex, 2 KB cap, rate limit | `api/events` |
 | Metrics leak | `/api/metrics` 404 in production unless bearer token | `api/metrics` |
 | Clickjacking/MIME sniffing | X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy | `next.config.ts` |
@@ -22,7 +25,9 @@ Actors: curious visitor, bot spam on forms, malicious CSV (formula/HTML injectio
 | Whatnot credentials | never requested; no API token collection (Whatnot advises sellers not to share tokens, W-34); no scraping (ToS) | product rule |
 
 ## Known limitations (accepted for prototype)
-- Rate limiter is in-memory per process (not effective across serverless instances).
+- Rate limiter is in-memory per process (not effective across serverless instances) and keys on the first
+  `X-Forwarded-For` value, which a client can spoof when not behind a trusted proxy (audit). On Vercel use the
+  platform-provided client IP / a durable limiter (e.g. Upstash) before launch.
 - `.data/*.jsonl` is plaintext and ephemeral on serverless → move to Neon before public launch.
 - `script-src 'unsafe-inline'` required by Next.js inline bootstrap without nonces; add nonce-based CSP for production.
 - localStorage is readable by any script on the origin (mitigated by CSP, no third-party scripts).

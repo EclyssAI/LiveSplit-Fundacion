@@ -83,6 +83,13 @@ Node 22.23.5, npm 10.9.9, pnpm 10.28, Git ok, Playwright 1.63 + Chromium preinst
 - **Real Whatnot CSV**: no authorised real export available; fixtures are SYNTHETIC.
 - Paid marketing connectors (Ahrefs, Similarweb, Canva...) need OAuth → not used; no search-volume numbers claimed.
 
+## Audit cycle 1 (2026-11-30)
+- Financial audit (independent recomputation): all figures match to the cent; 4 Major fixed (false ties-out, gross-base
+  refunds, comma money, unknown cost under after-costs) + 8 minors; 6 minors documented open.
+- Product/design audit: Product 66, UI/UX 74, Marketing 72; C1 PDF gaps + C2 demo/landing mismatch fixed in core; UI items sent to app agent.
+- Functional/tech audit: Functionality 78, Arch & security 80; dedupe-on-remap, cross-tab, API hardening fixed; demo/real-data mixing → UI.
+- Unit tests 59 → 82.
+
 ## Known research contradictions (flagged by synthesis agent, not resolved)
 - pain-points says "no seller API" vs W-29..W-33 document an official Seller API (trust W-).
 - P-45 "sellers not responsible for chargebacks" vs W-28 ToS (some cases chargeable).
