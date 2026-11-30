@@ -86,7 +86,10 @@ export function commitImport(ws: Workspace, preview: ImportPreview, mapping: Col
     rows: preview.parsed.rows,
     mapping,
     importId,
-    existingIds: new Set([...ws.lines.map((l) => l.id), ...ws.adjustments.map((a) => a.id)]),
+    existingIds: new Set([
+      ...ws.lines.flatMap((l) => (l.rawId ? [l.id, l.rawId] : [l.id])),
+      ...ws.adjustments.flatMap((a) => (a.rawId ? [a.id, a.rawId] : [a.id])),
+    ]),
   });
   const batch: ImportBatch = {
     id: importId,
@@ -232,4 +235,19 @@ export function updateSettings(ws: Workspace, patch: Partial<Workspace["settings
     if (!Number.isInteger(v) || v < 0 || v > 10_000) throw new RangeError("Fee settings must be between 0 and 100%.");
   }
   return { ...ws, settings: { ...ws.settings, ...patch, feeModel } };
+}
+
+/**
+ * Consignor tags found in item titles ("[MR]") or SKU prefixes ("MR-0042") that no consignor uses yet,
+ * with how many lines carry them. Lets the UI suggest "Add consignor MR (11 items)" after an upload.
+ */
+export function suggestConsignorTags(ws: Workspace): { tag: string; lines: number }[] {
+  const known = new Set(ws.consignors.map((c) => c.tag));
+  const counts = new Map<string, number>();
+  for (const l of ws.lines) {
+    const found = new Set<string>();
+    for (const m of l.title.matchAll(/\[([A-Za-z0-9]{1,8})\]/g)) found.add(normaliseTag(m[1]!));
+    for (const t of found) if (t && !known.has(t)) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([tag, lines]) => ({ tag, lines })).sort((a, b) => b.lines - a.lines);
 }

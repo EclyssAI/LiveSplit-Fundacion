@@ -79,6 +79,8 @@ export type FeeSource = "file" | "estimated" | "none";
 export interface SaleLine {
   /** Stable id derived from content fingerprint; identical rows across imports share it. */
   id: string;
+  /** Mapping-independent fingerprint of the raw CSV row (duplicate protection when mapping changes). */
+  rawId?: string;
   importId: string;
   sourceRow: number;
   orderId: string;
@@ -124,6 +126,7 @@ export type AdjustmentKind = "refund" | "tip" | "other";
  */
 export interface Adjustment {
   id: string;
+  rawId?: string;
   importId: string;
   sourceRow: number;
   kind: AdjustmentKind;

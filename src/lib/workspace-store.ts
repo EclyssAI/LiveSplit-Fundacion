@@ -82,8 +82,27 @@ function setWorkspace(workspace: Workspace, extra: Partial<WorkspaceSnapshot> = 
   emit();
 }
 
+let storageListening = false;
+/** Another tab saved the workspace → adopt it (audit T-M2: tabs used to overwrite each other). */
+function onStorage(e: StorageEvent) {
+  if (e.key !== null && e.key !== "livesplit.workspace.v1" && e.key !== DEMO_FLAG) return;
+  const { workspace } = loadWorkspace();
+  let isDemo = false;
+  try {
+    isDemo = localStorage.getItem(DEMO_FLAG) === "1";
+  } catch {
+    /* ignore */
+  }
+  snapshot = { ...snapshot, ready: true, workspace, isDemo };
+  emit();
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
+  if (!storageListening && typeof window !== "undefined") {
+    window.addEventListener("storage", onStorage);
+    storageListening = true;
+  }
   if (!snapshot.ready) {
     ensureLoaded();
     queueMicrotask(emit);
@@ -130,7 +149,8 @@ async function fetchText(url: string): Promise<string> {
 
 export async function startDemo(): Promise<Result> {
   try {
-    const ws = buildDemoWorkspace(await fetchText(DEMO_FILES.week46.url));
+    const [w46, w47] = await Promise.all([fetchText(DEMO_FILES.week46.url), fetchText(DEMO_FILES.week47.url)]);
+    const ws = buildDemoWorkspace(w46, w47);
     try {
       localStorage.setItem(DEMO_FLAG, "1");
     } catch {
@@ -181,9 +201,25 @@ export function commit(preview: ImportPreview, mapping: ColumnMapping): Result<I
   }
 }
 
+/**
+ * Dry run: what committing this preview with this mapping WOULD do (counts + row issues),
+ * without changing anything. Use it to show errors before the user confirms.
+ */
+export function previewCommit(preview: ImportPreview, mapping: ColumnMapping): Result<ImportOutcome> {
+  try {
+    ensureLoaded();
+    return ok(commitImport(snapshot.workspace, preview, mapping));
+  } catch (e) {
+    return fail(e);
+  }
+}
+
+export const SHOP_NAME_KEY = "livesplit.shopName";
+
 export function resetWorkspace(): void {
   clearWorkspace();
   try {
+    localStorage.removeItem(SHOP_NAME_KEY);
     localStorage.removeItem(DEMO_FLAG);
   } catch {
     /* ignore */

@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import type { PDFFont, PDFPage } from "pdf-lib";
 import { bpsToPercentString, centsToDecimalString, formatMoney } from "./money";
 import type { ConsignorResult, Ledger, SplitBase } from "./types";
 
@@ -48,6 +48,15 @@ export function ledgerToCsv(ledger: Ledger, ownerName: (id: string) => string): 
     n(r.consignorShare),
     r.sellerProfit === null ? "cost missing" : n(r.sellerProfit),
   ]);
+  // Summary rows so the export adds up to "You kept" (tips, adjustments and expenses aren't sale lines).
+  const t = ledger.totals;
+  const blank = (label: string, cents: number): (string | { n: string })[] => [label, "", "", "", "", "", "", "", "", "", "", "", "", "", "", n(cents)];
+  rows.push(blank("SUM OF LINES (your profit column)", ledger.lines.reduce((a, r) => a + (r.excluded ? 0 : r.sellerProfit ?? r.netAfterFees - r.consignorShare), 0)));
+  if (t.tips) rows.push(blank("TIPS", t.tips));
+  if (t.otherAdjustments) rows.push(blank("OTHER ADJUSTMENTS", t.otherAdjustments));
+  if (t.unmatchedRefunds) rows.push(blank("REFUNDS NOT MATCHED TO A SALE", -t.unmatchedRefunds));
+  if (t.expenses) rows.push(blank("EXPENSES", -t.expenses));
+  rows.push(blank(t.profitComplete ? "YOU KEPT" : `YOU KEPT (INCOMPLETE: ${t.ownLinesMissingCost} items missing cost)`, t.estimatedProfit));
   return toCsv(header, rows);
 }
 
@@ -86,7 +95,8 @@ export function pdfSafe(text: string): string {
   return text
     .replace(/[‘’]/g, "'")
     .replace(/[“”]/g, '"')
-    .replace(/[–—−]/g, "-")
+    .replace(/[–—−‑]/g, "-")
+    .replace(/[\u00A0\u2007\u2009\u200A\u202F]/g, " ")
     .replace(/[^\x20-\x7E\xA0-\xFF]/gu, "?");
 }
 
@@ -94,6 +104,8 @@ export async function statementToPdf(
   cr: ConsignorResult,
   meta: { sellerName: string; generatedAt: string; periodLabel: string },
 ): Promise<Uint8Array> {
+  // Loaded on demand so pdf-lib (~230 KB gz) never ships with the landing page (audit finding).
+  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   doc.setTitle(pdfSafe(`Consignment statement - ${cr.consignor.name}`));
   doc.setProducer("LiveSplit prototype");
@@ -124,7 +136,8 @@ export async function statementToPdf(
   y -= 28;
   text(`Consignment statement`, left, 20, bold);
   y -= 22;
-  text(`${cr.consignor.name}  -  from ${meta.sellerName}`, left, 12, font, muted);
+  const seller = meta.sellerName.trim();
+  text(seller && !/^your (seller|shop)$/i.test(seller) ? `${cr.consignor.name}  -  from ${seller}` : cr.consignor.name, left, 12, font, muted);
   y -= 16;
   text(`Period: ${meta.periodLabel}`, left, 10, font, muted);
   y -= 30;
@@ -147,12 +160,13 @@ export async function statementToPdf(
   y -= 14;
 
   const cols = [
-    { label: "Date", x: left, w: 58 },
-    { label: "Item", x: left + 62, w: 190 },
-    { label: "Sale", x: left + 300, right: true },
-    { label: "Refund", x: left + 350, right: true },
-    { label: "Fees", x: left + 400, right: true },
-    { label: "Base", x: left + 455, right: true },
+    { label: "Date", x: left, w: 52 },
+    { label: "Order ID", x: left + 54, w: 64 },
+    { label: "Item", x: left + 122, w: 148 },
+    { label: "Sale", x: left + 312, right: true },
+    { label: "Refund", x: left + 362, right: true },
+    { label: "Fees", x: left + 410, right: true },
+    { label: "Base", x: left + 462, right: true },
     { label: "Owed", x: right, right: true },
   ];
   const header = () => {
@@ -170,15 +184,16 @@ export async function statementToPdf(
     }
     const c = r.excluded ? muted : ink;
     text(r.line.date ?? "-", cols[0]!.x, 8.5, font, c);
-    text(fit(r.excluded ? `${r.line.title} (cancelled)` : r.line.title, cols[1]!.w!, 8.5), cols[1]!.x, 8.5, font, c);
-    textRight(formatMoney(r.gross), cols[2]!.x, 8.5, font, c);
-    textRight(r.refund ? `-${formatMoney(r.refund)}` : "-", cols[3]!.x, 8.5, font, c);
-    textRight(r.fees.total ? `-${formatMoney(r.fees.total)}` : "-", cols[4]!.x, 8.5, font, c);
-    textRight(formatMoney(r.splitBase ?? 0), cols[5]!.x, 8.5, font, c);
-    textRight(formatMoney(r.consignorShare), cols[6]!.x, 8.5, bold, c);
+    text(fit(r.line.orderId, cols[1]!.w!, 8.5), cols[1]!.x, 8.5, font, c);
+    text(fit(r.excluded ? `${r.line.title} (cancelled)` : r.line.title, cols[2]!.w!, 8.5), cols[2]!.x, 8.5, font, c);
+    textRight(formatMoney(r.gross), cols[3]!.x, 8.5, font, c);
+    textRight(r.refund ? `-${formatMoney(r.refund)}` : "-", cols[4]!.x, 8.5, font, c);
+    textRight(r.fees.total ? `-${formatMoney(r.fees.total)}` : "-", cols[5]!.x, 8.5, font, c);
+    textRight(formatMoney(r.splitBase ?? 0), cols[6]!.x, 8.5, font, c);
+    textRight(formatMoney(r.consignorShare), cols[7]!.x, 8.5, bold, c);
     y -= 14;
     if (r.clawback > 0) {
-      text(`Late refund on order ${r.line.orderId}: -${formatMoney(r.clawback)} from this item's share`, cols[1]!.x, 7.5, font, muted);
+      text(`Late refund on order ${r.line.orderId}: -${formatMoney(r.clawback)} taken off this item's share`, cols[2]!.x, 7.5, bold, rgb(0.7, 0.15, 0.12));
       y -= 12;
     }
   }
@@ -188,7 +203,7 @@ export async function statementToPdf(
       y = 740;
     }
     text(p.date, left, 8.5, font, accent);
-    text(fit(`Payout recorded${p.note ? ` - ${p.note}` : ""}`, 300, 8.5), left + 62, 8.5, font, accent);
+    text(fit(`Payout recorded${p.note ? ` - ${p.note}` : ""}`, 300, 8.5), left + 122, 8.5, font, accent);
     textRight(`-${formatMoney(p.amount)}`, right, 8.5, bold, accent);
     y -= 14;
   }
@@ -198,8 +213,9 @@ export async function statementToPdf(
     y = 740;
   }
   const notes = [
-    "Calculated by LiveSplit from the seller's sales report. Amounts are estimates based on the data provided",
-    "and the agreed split rule. This statement is not accounting, tax or legal advice. LiveSplit does not move money.",
+    "Calculated by LiveSplit from the seller's Whatnot sales report; each line is tied to its Whatnot Order ID. Amounts are",
+    "based on the data provided and the split rule above. Not accounting, tax or legal advice. LiveSplit does not move money.",
+    "LiveSplit is an independent tool, not affiliated with, endorsed by or sponsored by Whatnot, Inc.",
   ];
   for (const l of notes) {
     text(l, left, 7.5, font, muted);

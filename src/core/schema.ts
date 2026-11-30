@@ -20,6 +20,7 @@ const splitRuleSchema = z.object({
 
 const saleLineSchema = z.object({
   id: shortText(64),
+  rawId: shortText(64).optional(),
   importId: shortText(64),
   sourceRow: z.number().int().positive(),
   orderId: shortText(200),
@@ -48,6 +49,7 @@ const saleLineSchema = z.object({
 
 const adjustmentSchema = z.object({
   id: shortText(64),
+  rawId: shortText(64).optional(),
   importId: shortText(64),
   sourceRow: z.number().int().positive(),
   kind: z.enum(["refund", "tip", "other"]),

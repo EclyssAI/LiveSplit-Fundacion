@@ -12,8 +12,8 @@ export const interestRequestSchema = z.object({
   sellerType: z.enum(SELLER_TYPES),
   consigns: z.enum(["yes", "no", "sometimes"]),
   plan: z.enum(PLAN_INTEREST),
-  /** honeypot: must be empty */
-  website: z.string().max(0).optional().default(""),
+  /** honeypot: humans leave it empty; a filled value gets a fake success and nothing is stored */
+  website: z.string().max(500).optional().default(""),
   source: z.string().max(60).optional(),
 });
 export type InterestRequest = z.input<typeof interestRequestSchema>;

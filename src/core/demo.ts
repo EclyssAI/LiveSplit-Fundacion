@@ -14,7 +14,12 @@ export const DEMO_FILES = {
   broken: { name: "synthetic-broken-rows.csv", url: "/samples/synthetic-broken-rows.csv" },
 } as const;
 
-export function buildDemoWorkspace(week46Csv: string): Workspace {
+/**
+ * Demo story: week 46 imported, consignors set up, Marcus paid what he was owed for week 46;
+ * then (when given) week 47 imported — it contains new sales AND a late refund for a consigned
+ * week-46 sale, so the statement shows the clawback the landing page promises.
+ */
+export function buildDemoWorkspace(week46Csv: string, week47Csv?: string): Workspace {
   const pv = previewImport(DEMO_FILES.week46.name, week46Csv);
   let ws = commitImport(createWorkspace(), pv, pv.detected.mapping).workspace;
   ws = addConsignor(ws, { name: "Marcus R. (sample)", tag: "MR", rule: { consignorBps: 7000, base: "after_fees" } });
@@ -24,5 +29,9 @@ export function buildDemoWorkspace(week46Csv: string): Workspace {
   const marcus = ws.consignors[0]!;
   const owed = computeLedger(ws).consignors.find((c) => c.consignor.id === marcus.id)?.owed ?? 0;
   if (owed > 0) ws = recordPayout(ws, { consignorId: marcus.id, amount: owed, date: "2026-11-15", note: "Zelle (sample)" });
+  if (week47Csv) {
+    const pv47 = previewImport(DEMO_FILES.week47.name, week47Csv);
+    ws = commitImport(ws, pv47, pv47.detected.mapping).workspace;
+  }
   return ws;
 }

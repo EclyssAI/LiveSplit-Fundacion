@@ -83,6 +83,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
   const adjustments: Adjustment[] = [];
   const occurrences = new Map<string, number>();
   const rawSeen = new Map<string, number>();
+  const rawOccurrences = new Map<string, number>();
   let duplicates = 0;
   let rejected = 0;
   const duplicateRows = new Set<number>();
@@ -137,6 +138,11 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     const rawKey = JSON.stringify(row);
     const firstSeen = rawSeen.get(rawKey);
     if (firstSeen === undefined) rawSeen.set(rawKey, rowNo);
+    // Mapping-independent identity of the raw row (audit T-M1): re-importing the same file with a
+    // different column mapping must not count the rows again.
+    const rawN = (rawOccurrences.get(rawKey) ?? 0) + 1;
+    rawOccurrences.set(rawKey, rawN);
+    const rawId = `raw_${hashString(`${rawKey}#${rawN}`)}`;
 
     /* ---------- refund / tip / other rows ---------- */
     if (kind !== "sale") {
@@ -169,14 +175,14 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
       if (kind === "refund" && net !== null && net > 0) adjKind = "other";
       else if (kind === "refund") amount = -Math.abs(amount);
       const id = `adj_${fingerprint([adjKind, rawType, orderId, date ?? null, amount, show])}`;
-      if (existingIds.has(id)) {
+      if (existingIds.has(id) || existingIds.has(rawId)) {
         duplicates++;
         duplicateRows.add(rowNo);
         issues.push({ code: "duplicate_in_workspace", severity: "info", row: rowNo, message: `Row ${rowNo} (${rawType}${orderId ? `, order ${orderId}` : ""}) was already imported. Skipped.` });
         return;
       }
       issues.push(...rowIssues);
-      adjustments.push({ id, importId, sourceRow: rowNo, kind: adjKind, rawType, orderId, date: date ?? null, show, amount });
+      adjustments.push({ id, rawId, importId, sourceRow: rowNo, kind: adjKind, rawType, orderId, date: date ?? null, show, amount });
       return;
     }
 
@@ -231,7 +237,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
       rowIssues.push({ code: "identical_row_in_file", severity: "warning", row: rowNo, lineId: id, message: `Row ${rowNo} is identical to row ${firstSeen}. Kept both (one order can contain identical items) — remove one if it's an export glitch.` });
     }
 
-    if (existingIds.has(id)) {
+    if (existingIds.has(id) || existingIds.has(rawId)) {
       duplicates++;
       duplicateRows.add(rowNo);
       issues.push({ code: "duplicate_in_workspace", severity: "info", row: rowNo, lineId: id, message: `Row ${rowNo} (order ${orderId}) was already imported. Skipped so it isn't counted twice.` });
@@ -242,6 +248,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     const feeTax = commissionTax === null && processingTax === null ? null : (commissionTax ?? 0) + (processingTax ?? 0);
     lines.push({
       id,
+      rawId,
       importId,
       sourceRow: rowNo,
       orderId: orderId!,

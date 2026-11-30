@@ -118,3 +118,39 @@ describe("minor findings", () => {
     expect(computeLedger(w).lines[0]!.owner).toBe(w.consignors[0]!.id);
   });
 });
+
+describe("functional audit T-M1 + UX support", () => {
+  it("re-importing the same file with a different mapping adds nothing", async () => {
+    const { readFileSync } = await import("node:fs");
+    const path = await import("node:path");
+    const text = readFileSync(path.resolve(__dirname, "../../fixtures/synthetic-whatnot-weekly-orders-2026-w46.csv"), "utf8");
+    const pv = previewImport("w46.csv", text);
+    const first = commitImport(createWorkspace(), pv, pv.detected.mapping);
+    const remapped = { ...pv.detected.mapping, itemPrice: "ORIGINAL_ITEM_PRICE" };
+    const again = commitImport(first.workspace, pv, remapped);
+    expect(again.batch.accepted + again.batch.adjustments).toBe(0);
+    expect(again.batch.duplicates).toBe(43);
+  });
+
+  it("suggests consignor tags found in titles that no consignor uses", async () => {
+    const { suggestConsignorTags } = await import("@/core/workspace");
+    let { workspace } = load(`Order ID,Item,Sold Price\nK1,Card [MR],5.00\nK2,Card [mr],5.00\nK3,Slab [TK],5.00\nK4,Pack,5.00\n`);
+    expect(suggestConsignorTags(workspace)).toEqual([{ tag: "MR", lines: 2 }, { tag: "TK", lines: 1 }]);
+    workspace = addConsignor(workspace, { name: "M", tag: "MR", rule: { consignorBps: 5000, base: "gross" } });
+    expect(suggestConsignorTags(workspace)).toEqual([{ tag: "TK", lines: 1 }]);
+  });
+
+  it("ledger CSV ends with a YOU KEPT row equal to the overview", async () => {
+    const { ledgerToCsv } = await import("@/core/export");
+    const { centsToDecimalString } = await import("@/core/money");
+    const { readFileSync } = await import("node:fs");
+    const path = await import("node:path");
+    const { buildDemoWorkspace } = await import("@/core/demo");
+    const fx = (n: string) => readFileSync(path.resolve(__dirname, "../../fixtures", n), "utf8");
+    const ws = buildDemoWorkspace(fx("synthetic-whatnot-weekly-orders-2026-w46.csv"), fx("synthetic-whatnot-weekly-orders-2026-w47.csv"));
+    const l = computeLedger(ws);
+    const rows = ledgerToCsv(l, () => "x").trim().split("\r\n");
+    expect(rows.at(-1)!.endsWith(`,${centsToDecimalString(l.totals.estimatedProfit)}`)).toBe(true);
+    expect(rows.at(-1)!.startsWith("YOU KEPT")).toBe(true);
+  });
+});

@@ -1,5 +1,5 @@
 import { interestRequestSchema, type InterestResponse } from "@/contracts/api";
-import { appendRecord, clientKey, rateLimit, readRecords } from "@/server/store";
+import { appendRecord, checkJsonSameOrigin, clientKey, rateLimit, readBodyLimited, readRecords } from "@/server/store";
 
 export const runtime = "nodejs";
 
@@ -10,8 +10,10 @@ export async function POST(req: Request): Promise<Response> {
   if (!rateLimit(`interest:${clientKey(req)}`, 5, 60_000)) {
     return json({ ok: false, error: "Too many requests. Try again in a minute." }, 429);
   }
-  const text = await req.text();
-  if (text.length > MAX_BODY) return json({ ok: false, error: "Request too large." }, 413);
+  const same = checkJsonSameOrigin(req);
+  if (!same.ok) return json({ ok: false, error: same.error }, same.status);
+  const text = await readBodyLimited(req, MAX_BODY);
+  if (text === null) return json({ ok: false, error: "Request too large." }, 413);
   let raw: unknown;
   try {
     raw = JSON.parse(text);

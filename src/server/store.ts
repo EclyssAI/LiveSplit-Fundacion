@@ -47,3 +47,43 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 export function clientKey(req: Request): string {
   return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
 }
+
+/**
+ * Read a request body with a hard byte cap, aborting the stream as soon as it's exceeded
+ * (never buffers a 200 MB body). Returns null when too large.
+ */
+export async function readBodyLimited(req: Request, maxBytes: number): Promise<string | null> {
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (declared > maxBytes) return null;
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > maxBytes) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks));
+}
+
+/** Same-origin JSON only: blocks cross-site form/text posts (CSRF-style spam). */
+export function checkJsonSameOrigin(req: Request): { ok: true } | { ok: false; status: number; error: string } {
+  const ct = req.headers.get("content-type") ?? "";
+  if (!/^application\/json\b/i.test(ct)) return { ok: false, status: 415, error: "Send JSON." };
+  const origin = req.headers.get("origin");
+  if (origin) {
+    const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+    try {
+      if (!host || new URL(origin).host !== host) return { ok: false, status: 403, error: "Cross-site request blocked." };
+    } catch {
+      return { ok: false, status: 403, error: "Cross-site request blocked." };
+    }
+  }
+  return { ok: true };
+}
