@@ -13,6 +13,11 @@ import { useSyncExternalStore } from "react";
 import {
   addConsignor,
   addExpense,
+  changeRule,
+  closeConsignorStatement,
+  StatementBlockedError,
+  statementsFor,
+  type ConsignorStatements,
   commitImport,
   computeLedger,
   createWorkspace,
@@ -253,7 +258,30 @@ export const actions = {
   recordPayout: (input: Parameters<typeof recordPayout>[1]) => apply((w) => recordPayout(w, input)),
   removePayout: (id: string) => apply((w) => removePayout(w, id)),
   updateSettings: (patch: Parameters<typeof updateSettings>[1]) => apply((w) => updateSettings(w, patch)),
+  /** New rule VERSION (never edits old ones). Refused if it would start inside a closed period. */
+  changeRule: (consignorId: string, input: Parameters<typeof changeRule>[2]) => {
+    const r = apply((w) => changeRule(w, consignorId, input));
+    if (r.ok) track("split_rule_changed", { bps: input.rule.consignorBps, base: input.rule.base });
+    return r;
+  },
+  /** Close the draft statement through periodEnd. Fails with the blocker list while data is missing. */
+  closeStatement: (consignorId: string, periodEnd: string, opts: { acknowledgeEstimatedFees?: boolean } = {}): Result => {
+    try {
+      ensureLoaded();
+      setWorkspace(closeConsignorStatement(snapshot.workspace, consignorId, periodEnd, opts));
+      track("statement_closed");
+      return ok(undefined);
+    } catch (e) {
+      if (e instanceof StatementBlockedError) return { ok: false, error: `${e.message} ${e.blockers.map((b) => b.message).join(" ")}` };
+      return fail(e);
+    }
+  },
 };
+
+/** Statements (closed history + current draft) for one consignor, from the current workspace. */
+export function statementsOf(ws: Workspace, ledger: Ledger, consignorId: string, periodEnd?: string | null): ConsignorStatements {
+  return statementsFor(ws, ledger, consignorId, periodEnd);
+}
 
 /** React hook: current snapshot + memoised ledger. */
 export function useWorkspace(): WorkspaceSnapshot & { ledger: Ledger } {

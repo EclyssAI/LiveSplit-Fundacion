@@ -3,7 +3,22 @@
 > Compact shared memory for Claude, Codex and subagents. Update in place; keep < 150 lines.
 > Last update: 2026-11-30 (session 1)
 
-## Current objective
+## Current objective (V2, 2026-12-01)
+Turn the prototype into a financially reliable base and reach `TECHNICALLY_READY_FOR_REAL_DATA_VALIDATION`.
+Commercial launch NOT authorised. Not validated with real sellers or real files.
+
+## V2 decisions (Product Lead)
+| # | Decision | Doc |
+|---|---|---|
+| V1 | Weekly Orders Report = primary source; Ledger (net-only) and Seller API report rejected with reasons; spreadsheet secondary | WHATNOT_DATA_CONTRACT.md |
+| V2 | Ledger Transaction ID = row identity; non-USD rows segregated; refunds signed (appeals restore share); shipping refunds/charges seller-level | WHATNOT_DATA_CONTRACT.md |
+| V3 | Split rules are append-only versions chosen by ORDER PLACED date; new versions can't start inside closed periods; refunds use the sale's rule | SETTLEMENT_RULES.md |
+| V4 | Statements: DRAFT/NEEDS_REVIEW (computed) → CLOSED → PARTIALLY_PAID/PAID (derived from payments); closed snapshots immutable; later changes = one linked correction | SETTLEMENT_RULES.md |
+| V5 | Unknown cost ≠ $0; close blocked until resolved; estimated fees require explicit acknowledgement recorded on the statement | SETTLEMENT_RULES.md |
+| V6 | Codex: account login exists (`codex login`, device auth) but needs the owner live; recommended to run on owner's computer; frontend by Claude stand-in, no Codex participation claimed | handoffs/CODEX_HANDOFF.md |
+| V7 | Brand: ShowSplit recommended (owner decides; not legal clearance; no rebrand applied) | BRAND_SHORTLIST.md |
+
+## Previous objective (V1)
 Deliver a locally runnable prototype + landing page for a Whatnot-seller profit & consignment
 tool. Target status: `PROTOTYPE_READY_FOR_OWNER_REVIEW`. Not production, not commercially validated.
 

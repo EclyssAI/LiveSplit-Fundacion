@@ -34,6 +34,8 @@ export const EVENT_NAMES = [
   "pricing_view",
   "pricing_cta_click",
   "interest_submitted",
+  "statement_closed",
+  "payment_recorded",
 ] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
