@@ -25,7 +25,7 @@ interface BatchResult {
 function readiness(stThrough: ConsignorStatements, through: string | null): Readiness {
   const d = stThrough.draft;
   if (!through) return { ready: false, reason: "Nothing to close" };
-  if (!d.entries.length && !d.payouts.length) {
+  if (!d.entries.length) {
     return { ready: false, reason: d.periodStart && through < d.periodStart ? `Statement #${d.number} starts ${formatDate(d.periodStart, { year: false })}` : "Nothing to close" };
   }
   if (!d.suggestedEnds.includes(through)) {
@@ -107,7 +107,7 @@ export function ThisWeek({ workspace, ledger }: { workspace: Workspace; ledger: 
                 <label htmlFor="week-through" className="text-sm type-label">
                   Through
                 </label>
-                <Select id="week-through" value={through} onChange={(e) => setPicked(e.target.value)} data-testid="week-through" className="min-w-[11rem]">
+                <Select id="week-through" value={through} onChange={(e) => { setPicked(e.target.value); setResults(null); }} data-testid="week-through" className="min-w-[15rem]">
                   {options.map((d) => (
                     <option key={d} value={d}>
                       {weekdayOf(d)}, {formatDate(d)}

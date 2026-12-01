@@ -50,7 +50,8 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
  * Without a trusted header every request shares one bucket — strict, never spoofable.
  */
 export function clientKey(req: Request): string {
-  const platform = req.headers.get("x-vercel-forwarded-for") ?? req.headers.get("x-real-ip");
+  // Only trust platform headers when actually running on Vercel (elsewhere a client can send them).
+  const platform = process.env.VERCEL === "1" ? (req.headers.get("x-vercel-forwarded-for") ?? req.headers.get("x-real-ip")) : null;
   if (platform) return platform.split(",")[0]!.trim();
   if (process.env.LIVESPLIT_TRUST_XFF === "1") return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
   return "local";

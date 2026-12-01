@@ -428,6 +428,11 @@ test.describe("weekly loop across consignors (v2b)", () => {
       expect(box!.y).toBeLessThan(kept!.y); // above "You kept"
       const marcus = week.getByTestId("overview-consignor").filter({ hasText: "Marcus" });
       const tasha = week.getByTestId("overview-consignor").filter({ hasText: "Tasha" });
+      // The Sunday ending the latest data's week (Nov 22) is offered first: both consignors can close together.
+      await expect(page.getByTestId("batch-close")).toHaveText("Close all ready statements through Sun, Nov 22");
+      await expect(marcus.getByTestId("week-ready")).toHaveAttribute("data-ready", "true");
+      // Pick the earlier week to exercise the skip path.
+      await week.getByTestId("week-through").selectOption("2026-11-15");
       await expect(marcus.getByTestId("week-ready")).toHaveAttribute("data-ready", "false");
       await expect(marcus.getByTestId("week-ready")).toContainText("Statement #2 starts Nov 16");
       await expect(tasha.getByTestId("week-ready")).toHaveAttribute("data-ready", "true");
@@ -441,8 +446,8 @@ test.describe("weekly loop across consignors (v2b)", () => {
       await expect(results.locator("[data-testid=batch-result][data-outcome=closed]")).toContainText("Tasha K. (sample): Statement #1 closed through Nov 15, 2026");
       await expect(results.locator("[data-testid=batch-result][data-outcome=skipped]")).toContainText("Marcus R. (sample): skipped (Statement #2 starts Nov 16)");
       await expect(page.getByTestId("awaiting-payment")).toContainText("Tasha K. (sample), statement #1");
-      // no full week left open: the batch falls back to the latest sale date (engine suggestion)
-      await expect(batch).toHaveText("Close all ready statements through Thu, Nov 19 (latest sale)");
+      // the next week on offer is the Sunday ending the latest data's week
+      await expect(batch).toHaveText("Close all ready statements through Sun, Nov 22");
       await results.scrollIntoViewIfNeeded();
       await shot("overview-batch-closed");
     });

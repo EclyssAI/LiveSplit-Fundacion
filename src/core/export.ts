@@ -265,6 +265,22 @@ function ruleText(v: { consignorBps: number; base: SplitBase }): string {
   return `${bpsToPercentString(v.consignorBps)} of ${BASE_LABELS[v.base].toLowerCase()}`;
 }
 
+const BASE_SHORT: Record<SplitBase, string> = { gross: "of sale", after_fees: "after fees", after_fees_and_costs: "after costs" };
+
+/** "Sale $197.00 − fees $22.35 − cost $120.00 = base $54.65" for sale entries. */
+function breakdownText(e: SettlementEntry): string {
+  const b = e.breakdown;
+  if (e.kind !== "sale" || !b || e.splitBase === null) return "";
+  const parts = [`Sale ${formatMoney(b.gross)}`];
+  if (b.refund) parts.push(`refund ${formatMoney(b.refund)}`);
+  if (e.base !== "gross") {
+    if (b.fees) parts.push(`fees ${formatMoney(b.fees)}`);
+    if (b.shipping) parts.push(`shipping ${formatMoney(b.shipping)}`);
+  }
+  if (e.base === "after_fees_and_costs") parts.push(b.cost === null ? "cost UNKNOWN (counted as $0, not final)" : `cost ${formatMoney(b.cost)}`);
+  return `${parts.join(" - ")} = base ${formatMoney(e.splitBase)}`;
+}
+
 function statusText(v: StatementView): string {
   if (v.notFinal.length) return "NOT FINAL - needs review";
   return v.status === "DRAFT" ? "Draft (open)" : v.status.replace("_", " ");
@@ -287,16 +303,16 @@ export function statementViewToCsv(v: StatementView): string {
       e.consignorBps !== null && e.base ? ruleText({ consignorBps: e.consignorBps, base: e.base }) : "",
       e.splitBase === null ? "" : n(e.splitBase),
       n(e.amount),
-      e.note,
+      e.note || breakdownText(e),
     ]);
   }
   rows.push(["PERIOD TOTAL", "", "", "", "", "", "", n(v.periodAmount), ""]);
   for (const p of v.payouts) rows.push(["PAYMENT", p.date, "", "", p.note || "Payment recorded", "", "", n(-p.amount), ""]);
   rows.push(["CLOSING BALANCE", "", "", "", v.closingBalance < 0 ? "Overpaid: deduct from next payout" : "Owed to consignor", "", "", n(v.closingBalance), ""]);
   if (v.paidAfterClose) rows.push(["PAID AGAINST THIS STATEMENT", "", "", "", "", "", "", n(v.paidAfterClose), ""]);
-  if (v.carriedTo) rows.push(["CARRIED FORWARD", "", "", "", `Unpaid balance carried into statement #${v.carriedTo}`, "", "", "", ""]);
+  if (v.carriedTo) rows.push(["CARRIED FORWARD", "", "", "", `Unpaid ${formatMoney(Math.max(0, v.closingBalance - v.paidAfterClose))} carried into statement #${v.carriedTo}`, "", "", "", ""]);
   else if (v.closedAt && v.remaining > 0) rows.push(["STILL TO PAY", "", "", "", "", "", "", n(v.remaining), ""]);
-  for (const r of v.ruleVersions) rows.push(["RULE VERSION", effectiveLabel(r.effectiveFrom), "", r.id, ruleText(r), "", "", "", r.note]);
+  for (const r of v.ruleVersions) rows.push(["RULE VERSION", effectiveLabel(r.effectiveFrom), "", "", ruleText(r), "", "", "", r.note]);
   for (const a of v.acknowledgements) rows.push(["ACKNOWLEDGED", "", "", "", a, "", "", "", ""]);
   return toCsv(header, rows);
 }
@@ -362,12 +378,13 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
     y -= 12;
   }
   y -= 8;
-  const cols = { date: left, order: left + 56, item: left + 124, type: left + 300, base: left + 440, amount: right };
+  const cols = { date: left, order: left + 56, item: left + 124, type: left + 290, rule: left + 352, base: left + 452, amount: right };
   const head = () => {
     text("Date", cols.date, 8, bold, muted);
     text("Order ID", cols.order, 8, bold, muted);
     text("Item", cols.item, 8, bold, muted);
     text("Type", cols.type, 8, bold, muted);
+    text("Rule", cols.rule, 8, bold, muted);
     textRight("Base", cols.base, 8, bold, muted);
     textRight("Amount", cols.amount, 8, bold, muted);
     y -= 6;
@@ -382,14 +399,16 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
     ensure(14);
     text(e.date ?? "-", cols.date, 8.5);
     text(fit(e.orderId ?? "-", 64), cols.order, 8.5);
-    text(fit(e.title, 170), cols.item, 8.5);
+    text(fit(e.title, 160), cols.item, 8.5);
     text(KIND_LABEL[e.kind], cols.type, 8.5, font, e.kind === "sale" ? ink : muted);
+    text(e.consignorBps !== null && e.base ? fit(`${bpsToPercentString(e.consignorBps)} ${BASE_SHORT[e.base]}`, 58, 8) : "-", cols.rule, 8, font, muted);
     textRight(e.splitBase === null ? "-" : formatMoney(e.splitBase), cols.base, 8.5);
     textRight(formatMoney(e.amount), cols.amount, 8.5, bold, e.amount < 0 ? rgb(0.7, 0.15, 0.12) : ink);
     y -= 13;
-    if (e.kind !== "sale" && e.note) {
+    const detail = e.kind === "sale" ? breakdownText(e) : e.note;
+    if (detail) {
       ensure(12);
-      text(fit(e.note, 440, 7.5), cols.item, 7.5, font, muted);
+      text(fit(detail, 440, 7.5), cols.item, 7.5, font, muted);
       y -= 11;
     }
   }
@@ -407,7 +426,7 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
   if (v.paidAfterClose) line("Paid against this statement", v.paidAfterClose);
   if (v.carriedTo) {
     ensure(14);
-    text(`Unpaid balance carried into statement #${v.carriedTo}.`, left + 300, 9, font, muted);
+    text(`Unpaid ${formatMoney(Math.max(0, v.closingBalance - v.paidAfterClose))} carried into statement #${v.carriedTo}.`, left + 300, 9, font, muted);
     y -= 14;
   } else if (v.closedAt && v.remaining > 0) line("Still to pay", v.remaining, true);
   for (const a of v.acknowledgements) {

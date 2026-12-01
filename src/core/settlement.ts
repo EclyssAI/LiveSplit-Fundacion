@@ -126,6 +126,7 @@ export function consignorEntries(ledger: Ledger, consignor: Consignor): Settleme
       splitBase: base0.base,
       amount: base0.share,
       note: "",
+      breakdown: { gross: r.gross, refund: inputs.rowRefund, fees: r.fees.total, shipping: r.shippingCost, cost: r.cost },
     });
     const refunds = [...(refundsByLine.get(r.line.id) ?? [])].sort(
       (a, b) => (a.adjustment.date ?? "").localeCompare(b.adjustment.date ?? "") || a.adjustment.sourceRow - b.adjustment.sourceRow,
@@ -349,9 +350,15 @@ export function statementsFor(ws: Workspace, ledger: Ledger, consignorId: string
   const periodAmount = sum(draftEntries);
   const paidNow = payouts.reduce((a, p) => a + p.amount, 0);
   const suggested = new Set<string>();
-  if (periodStart && latest) {
+  // Re-audit V2C N1: suggestions come only from sales/refund entries — payments alone never make a
+  // statement closable, and a period never ends after the data it contains.
+  if (open.length && periodStart && latest) {
     for (let d = weekEnd(periodStart); d < latest; d = addDays(d, 7)) suggested.add(d);
     suggested.add(latest);
+    // Re-audit V2C: also offer the Sunday that ends the latest data's week once that week is over, so a
+    // consignor whose sales stop mid-week can still be closed with everyone else in the weekly batch.
+    const sunday = weekEnd(latest);
+    if (sunday !== latest && sunday < today) suggested.add(sunday);
   }
 
   const paidAgainst = (id: string) => ws.payouts.filter((p) => p.settlementId === id).reduce((a, p) => a + p.amount, 0);
@@ -366,6 +373,12 @@ export function statementsFor(ws: Workspace, ledger: Ledger, consignorId: string
     const remaining = carriedTo !== null ? 0 : Math.max(0, due - paid);
     return { ...s, status, paid, remaining, carriedTo: status === "PAID" ? null : carriedTo, pendingCorrection: pending.get(s.id) ?? 0 };
   });
+  // Re-audit V2C n3: a balance carried forward is settled when the statement it was carried into is PAID.
+  for (let i = closedViews.length - 2; i >= 0; i--) {
+    const v = closedViews[i]!;
+    const next = closedViews[i + 1]!;
+    if (v.carriedTo !== null && next.status === "PAID") closedViews[i] = { ...v, status: "PAID" };
+  }
 
   return {
     consignor,
@@ -399,15 +412,21 @@ export function closeStatement(
   periodEnd: string,
   opts: { now?: string; acknowledgeEstimatedFees?: boolean; acknowledgeWarnings?: boolean; id?: string } = {},
 ): Workspace {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)) throw new Error("Period end must be YYYY-MM-DD.");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd) || Number.isNaN(Date.parse(`${periodEnd}T00:00:00Z`)) || new Date(`${periodEnd}T00:00:00Z`).toISOString().slice(0, 10) !== periodEnd) {
+    throw new Error("Period end must be a real date (YYYY-MM-DD).");
+  }
   const { draft, consignor } = statementsFor(ws, ledger, consignorId, periodEnd);
   if (draft.periodStart && periodEnd < draft.periodStart) throw new Error(`The statement can't end before it starts (${draft.periodStart}).`);
   // Audit V2-m1: never close into the future (it would lock rules and turn new sales into lump corrections).
+  if (!draft.entries.length) {
+    throw new Error("There is nothing to close in this period: no sales, refunds or corrections. Payments recorded since the last close carry to the next statement.");
+  }
+  // Re-audit V2C N1: never close past the latest dated entry of the period (undated-only → today).
   const today = (opts.now ?? new Date().toISOString()).slice(0, 10);
-  const lastData = [...draft.entries.map((e) => e.date), ...draft.payouts.map((p) => p.date)].filter((d): d is string => !!d).sort().at(-1);
-  const limit = lastData && lastData > today ? lastData : today;
-  if (periodEnd > limit) throw new Error(`A statement can't be closed past ${limit} (the latest data or today).`);
-  if (!draft.entries.length && !draft.payouts.length) throw new Error("There is nothing to close in this period.");
+  const lastEntry = draft.entries.map((e) => e.date).filter((d): d is string => !!d).sort().at(-1);
+  // The week (Mon–Sun, Whatnot's report week) containing the latest entry may be closed; empty later weeks may not.
+  const limit = lastEntry ? weekEnd(lastEntry) : today;
+  if (periodEnd > limit) throw new Error(`A statement can't be closed past ${limit} (the end of the week of its latest sale or refund).`);
   const hard = draft.blockers.filter((b) => !b.acknowledgeable);
   const soft = draft.blockers.filter((b) => b.acknowledgeable);
   const acknowledged = opts.acknowledgeEstimatedFees || opts.acknowledgeWarnings;
@@ -474,7 +493,10 @@ export function draftView(st: ConsignorStatements): StatementView {
     openingBalance: d.openingBalance,
     entries: d.entries,
     periodAmount: d.periodAmount,
-    payouts: d.payouts.map((p) => ({ id: p.id, amount: p.amount, date: p.date, note: p.note })),
+    payouts: d.payouts.map((p) => {
+      const forN = st.closed.find((c) => c.id === p.settlementId)?.number;
+      return { id: p.id, amount: p.amount, date: p.date, note: [p.note, forN ? `for statement #${forN}` : ""].filter(Boolean).join(", ") };
+    }),
     closingBalance: d.closingBalance,
     paidAfterClose: 0,
     remaining: 0,

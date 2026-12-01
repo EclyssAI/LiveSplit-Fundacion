@@ -181,6 +181,13 @@ export function normaliseTag(tag: string): string {
 
 const FIRST_DAY = "2000-01-01";
 
+/** Real calendar date in YYYY-MM-DD (rejects 2026-13-45, 2026-02-30). */
+export function isValidDay(d: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const t = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().slice(0, 10) === d;
+}
+
 function makeVersion(consignorId: string, rule: SplitRule, effectiveFrom: string, note: string, supersedes: string | null, now?: string): RuleVersion {
   return {
     id: newId("rv"),
@@ -232,7 +239,7 @@ export function changeRule(
   const closedEnd = lastClosedEnd(ws, consignorId);
   const earliest = closedEnd ? addDays(closedEnd, 1) : FIRST_DAY;
   const effectiveFrom = input.effectiveFrom ?? earliest;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)) throw new Error("Start date must be YYYY-MM-DD.");
+  if (!isValidDay(effectiveFrom)) throw new Error("Start date must be a real date (YYYY-MM-DD).");
   if (effectiveFrom < earliest) {
     throw new Error(
       `Statements through ${closedEnd} are closed, so a new split can start on ${earliest} at the earliest. Closed statements never change.`,
@@ -338,8 +345,14 @@ export function removeExpense(ws: Workspace, id: string): Workspace {
 export function recordPayout(ws: Workspace, input: Omit<Payout, "id"> & { id?: string }): Workspace {
   if (!ws.consignors.some((c) => c.id === input.consignorId)) throw new Error("Unknown consignor.");
   if (!isCents(input.amount) || input.amount <= 0) throw new RangeError("Payout must be more than $0.");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error("Payout date must be YYYY-MM-DD.");
-  const settlementId = input.settlementId ?? null;
+  if (!isValidDay(input.date)) throw new Error("Payment date must be a real date (YYYY-MM-DD).");
+  const closedOfC = (ws.settlements ?? []).filter((x) => x.consignorId === input.consignorId).sort((a, b) => b.number - a.number);
+  const paidAgainst = (sid: string) => ws.payouts.filter((p) => p.settlementId === sid).reduce((a, p) => a + p.amount, 0);
+  // Re-audit V2C n-4: a payment not tied to a statement is applied to the latest closed statement while it
+  // still has money due — otherwise that statement keeps showing the full amount and invites paying twice.
+  let settlementId = input.settlementId ?? null;
+  const latestClosed = closedOfC[0];
+  if (!settlementId && latestClosed && latestClosed.closingBalance - paidAgainst(latestClosed.id) > 0) settlementId = latestClosed.id;
   if (settlementId) {
     const s = (ws.settlements ?? []).find((x) => x.id === settlementId);
     if (!s || s.consignorId !== input.consignorId) throw new Error("That statement doesn't belong to this consignor.");
@@ -347,6 +360,14 @@ export function recordPayout(ws: Workspace, input: Omit<Payout, "id"> & { id?: s
     const latest = (ws.settlements ?? []).filter((x) => x.consignorId === input.consignorId).sort((a, b) => b.number - a.number)[0]!;
     if (latest.id !== s.id) {
       throw new Error(`Statement #${s.number}'s balance was carried into statement #${latest.number}. Record the payment against #${latest.number}.`);
+    }
+    const remaining = s.closingBalance - paidAgainst(s.id);
+    if (input.amount > remaining) {
+      throw new RangeError(
+        remaining > 0
+          ? `That's more than the ${(remaining / 100).toFixed(2)} still to pay on statement #${s.number}. Record the extra as a separate payment if you really paid more.`
+          : `Statement #${s.number} is already paid in full.`,
+      );
     }
   }
   const { id: forcedId, ...rest } = input;

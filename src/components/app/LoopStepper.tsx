@@ -39,7 +39,8 @@ export function loopSteps(st: ConsignorStatements, ack: boolean): { steps: LoopS
   const hard = d.blockers.filter((b) => !b.acknowledgeable).length;
   const soft = d.blockers.filter((b) => b.acknowledgeable).length;
   const needsReview = hard > 0 || (soft > 0 && !ack);
-  const hasEntries = d.entries.length > 0 || d.payouts.length > 0;
+  // Payments alone never make a statement closable (they carry to the next one).
+  const hasEntries = d.entries.length > 0;
 
   const current: StepKey = !hasEntries ? "import" : needsReview ? "review" : "close";
   const order: StepKey[] = ["import", "review", "close"];

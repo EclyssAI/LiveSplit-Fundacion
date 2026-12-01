@@ -264,6 +264,8 @@ export interface SettlementEntry {
   correctsSettlementId: string | null;
   /** for refund entries: the refund/appeal row that caused it (keeps its file locked once closed) */
   adjustmentId?: string | null;
+  /** sale entries: how the split base was built (shown on statements so the consignor can check it) */
+  breakdown?: { gross: Cents; refund: Cents; fees: Cents; shipping: Cents; cost: Cents | null } | null;
   /** human explanation (corrections, refunds) */
   note: string;
 }

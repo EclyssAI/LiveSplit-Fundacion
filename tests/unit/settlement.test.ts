@@ -465,3 +465,70 @@ describe("re-audit V2 tech MJ-1/MJ-2", () => {
     expect(() => removeImport(ws, late.batch.id)).toThrow(/closed statements/);
   });
 });
+
+describe("re-audit V2C N1: payments alone never open a closable period", () => {
+  it("after #1 is paid with no new sales, nothing can be closed and later sales arrive as normal entries", () => {
+    let { ws, id } = closedAndPaid(); // #1 through 2026-11-08, paid after close
+    let st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.draft.entries).toEqual([]);
+    expect(st.draft.suggestedEnds).toEqual([]);
+    expect(() => closeConsignorStatement(ws, id, "2026-11-29", { now: "2026-12-01T00:00:00Z" })).toThrow(/nothing to close/);
+    // a later week's sale is an ordinary sale entry with its Order ID, not a correction
+    ws = load(ws, file(sale("T5", "A5", "Card [JD]", "2026-11-23", "2026-11-24", 5000, 400, 175))).workspace;
+    st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.draft.entries.map((e) => [e.kind, e.orderId])).toEqual([["sale", "A5"]]);
+    expect(() => closeConsignorStatement(ws, id, "2026-12-06", { now: "2026-12-07T00:00:00Z" })).toThrow(/can't be closed past 2026-11-29/);
+    expect(() => closeConsignorStatement(ws, id, "2026-11-29", { now: "2026-12-07T00:00:00Z" })).not.toThrow();
+  });
+});
+
+describe("re-audit V2C n2/n3/n6: statements explain the base, the carried amount and who a payment was for", () => {
+  it("CSV shows the per-sale base breakdown; carried line shows the real unpaid amount; carried status follows the next statement", async () => {
+    const { draftView, closedView } = await import("@/core/settlement");
+    const { statementViewToCsv } = await import("@/core/export");
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [KM]", "2026-11-03", "2026-11-04", 19700, 1576, 659, "120.00"))).workspace;
+    ws = addConsignor(ws, { name: "Kim", tag: "KM", rule: { consignorBps: 6000, base: "after_fees_and_costs" } });
+    const id = ws.consignors[0]!.id;
+    ws = closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-30T00:00:00Z" });
+    const s1 = ws.settlements![0]!;
+    // 197.00 − 15.76 − 6.59 − 120.00 = 54.65 → 60% = 32.79
+    expect(s1.closingBalance).toBe(3279);
+    ws = recordPayout(ws, { consignorId: id, amount: 2000, date: "2026-11-09", note: "Zelle", settlementId: s1.id });
+    let st = statementsFor(ws, computeLedger(ws), id);
+    expect(statementViewToCsv(closedView(st, 1))).toMatch(/Sale \$197\.00 - fees \$22\.35 - cost \$120\.00 = base \$54\.65/);
+    expect(statementViewToCsv(draftView(st))).toMatch(/for statement #1/);
+    ws = load(ws, file(sale("T2", "A2", "Card [KM]", "2026-11-10", "2026-11-11", 5000, 400, 175, "0.00"))).workspace;
+    ws = closeConsignorStatement(ws, id, "2026-11-15", { now: "2026-11-30T00:00:00Z" });
+    st = statementsFor(ws, computeLedger(ws), id);
+    const csv1 = statementViewToCsv(closedView(st, 1));
+    expect(csv1).toMatch(/Unpaid \$12\.79 carried into statement #2/);
+    expect(csv1).not.toMatch(/rv_/);
+    const s2 = st.closed[1]!;
+    ws = recordPayout(ws, { consignorId: id, amount: s2.closingBalance, date: "2026-11-16", note: "", settlementId: s2.id });
+    st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.closed.map((s) => s.status)).toEqual(["PAID", "PAID"]);
+  });
+});
+
+describe("final fixes after re-audit V2C", () => {
+  it("rejects impossible dates, over-payments, and applies an untied payment to the statement still due", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, JD60);
+    const id = ws.consignors[0]!.id;
+    ws = closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-30T00:00:00Z" });
+    const sid = ws.settlements![0]!.id;
+    expect(() => recordPayout(ws, { consignorId: id, amount: 100, date: "2026-13-45", note: "" })).toThrow(/real date/);
+    expect(() => closeConsignorStatement(ws, id, "2026-02-30")).toThrow(/real date/);
+    expect(() => recordPayout(ws, { consignorId: id, amount: 9999, date: "2026-11-09", note: "", settlementId: sid })).toThrow(/more than the 53.28/);
+    ws = recordPayout(ws, { consignorId: id, amount: 2000, date: "2026-11-09", note: "cash" });
+    expect(ws.payouts[0]!.settlementId).toBe(sid);
+    expect(statementsFor(ws, computeLedger(ws), id).closed[0]!.remaining).toBe(3328);
+  });
+
+  it("offers the Sunday ending the latest data's week once that week is over", () => {
+    const ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-17", "2026-11-19", 5000, 400, 175))).workspace;
+    const w2 = addConsignor(ws, JD60);
+    const st = statementsFor(w2, computeLedger(w2), w2.consignors[0]!.id);
+    expect(st.draft.suggestedEnds).toContain("2026-11-22");
+  });
+});

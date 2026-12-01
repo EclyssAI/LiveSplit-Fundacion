@@ -46,7 +46,7 @@ export const eventRequestSchema = z.object({
   // No personal data: string props that look like an email address or a long number are refused.
   props: z
     .record(
-      z.string().max(40),
+      z.string().regex(/^[a-z_]{1,40}$/, "event prop keys are lowercase words"),
       z.union([
         z
           .string()

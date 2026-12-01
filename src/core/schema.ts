@@ -91,6 +91,10 @@ const entrySchema = z.object({
   amount: cents,
   correctsSettlementId: shortText(80).nullable(),
   adjustmentId: shortText(64).nullable().optional(),
+  breakdown: z
+    .object({ gross: cents, refund: cents, fees: cents, shipping: cents, cost: nullableCents })
+    .nullable()
+    .optional(),
   note: shortText(600),
 });
 
