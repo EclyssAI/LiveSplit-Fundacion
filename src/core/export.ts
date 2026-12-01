@@ -118,7 +118,7 @@ export async function statementToPdf(
   // Loaded on demand so pdf-lib (~230 KB gz) never ships with the landing page (audit finding).
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const doc = await PDFDocument.create();
-  doc.setTitle(pdfSafe(`Consignment statement - ${cr.consignor.name}`));
+  doc.setTitle(pdfSafe(`Ledger (all weeks) - ${cr.consignor.name}`));
   doc.setProducer("LiveSplit prototype");
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -145,7 +145,7 @@ export async function statementToPdf(
   text("LIVESPLIT", left, 9, bold, accent);
   textRight(`Generated ${meta.generatedAt}`, right, 9, font, muted);
   y -= 28;
-  text(`Consignment statement`, left, 20, bold);
+  text(`Ledger (all weeks) - not a statement`, left, 20, bold);
   y -= 22;
   const seller = meta.sellerName.trim();
   text(seller && !/^your (seller|shop)$/i.test(seller) ? `${cr.consignor.name}  -  from ${seller}` : cr.consignor.name, left, 12, font, muted);

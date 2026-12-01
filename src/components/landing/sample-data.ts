@@ -6,15 +6,21 @@
  */
 import { useEffect, useState } from "react";
 import {
+  addDays,
   buildDemoWorkspace,
+  closedView,
+  closeStatement,
   commitImport,
   computeLedger,
   DEMO_FILES,
+  draftView,
   parseCsvText,
   previewImport,
+  statementsFor,
   type ConsignorResult,
   type Ledger,
   type ParsedCsv,
+  type StatementView,
   type Workspace,
 } from "@/core";
 
@@ -28,6 +34,12 @@ export interface LandingSample {
   statement: ConsignorResult | null;
   /** Ledger after week 47, used for the statement's period label. */
   statementLedger: Ledger;
+  /**
+   * Marcus's statement #2 as a weekly statement: opening balance from closed + paid #1, week-47 entries
+   * (including the late refund for a week-46 sale), the payment recorded against #1, closing balance.
+   * Closed by the real engine on the local copy; falls back to the draft view if it can't be closed.
+   */
+  statement2: StatementView | null;
 }
 
 export type SampleState =
@@ -52,7 +64,19 @@ async function load(): Promise<LandingSample> {
   const statementLedger = computeLedger(after);
   const marcus = workspace.consignors[0];
   const statement = statementLedger.consignors.find((c) => c.consignor.id === marcus?.id) ?? null;
-  return { raw: parseCsvText(w46), workspace, ledger, statement, statementLedger };
+  let statement2: StatementView | null = null;
+  if (marcus) {
+    const st = statementsFor(after, statementLedger, marcus.id);
+    const end = st.draft.periodEnd;
+    try {
+      if (!end) throw new Error("no period end");
+      const closedWs = closeStatement(after, statementLedger, marcus.id, end, { now: `${addDays(end, 1)}T09:00:00.000Z` });
+      statement2 = closedView(statementsFor(closedWs, computeLedger(closedWs), marcus.id), st.draft.number);
+    } catch {
+      statement2 = draftView(st);
+    }
+  }
+  return { raw: parseCsvText(w46), workspace, ledger, statement, statementLedger, statement2 };
 }
 
 export function loadLandingSample(): Promise<LandingSample> {

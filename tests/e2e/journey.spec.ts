@@ -82,16 +82,24 @@ test.describe("demo journey", () => {
       await expect(page.getByTestId("profit-status")).toContainText("Incomplete — 25 items missing cost");
     });
 
-    await test.step("5. change Tasha's split 60 → 75 and see owed recalculate", async () => {
+    await test.step("5. the list split is read-only; change Tasha's split 60 → 75 as a dated version and see owed recalculate", async () => {
       await page.goto("/app/consignors");
       const row = page.getByTestId("consignor-row").filter({ hasText: "Tasha K. (sample)" });
       const owed = row.getByTestId("consignor-owed");
       await expect(owed).toHaveText("$287.40");
-      // V2: splits are versioned; the note says which sales a change applies to (handoff v2 §3).
+      // V2b (audit M4): no one-tap presets in the list; versions are created only by the deliberate form.
+      await expect(page.getByTestId("split-percent")).toHaveCount(0);
+      await expect(row.getByTestId("split-readonly")).toContainText("60/40 on sale price");
       await expect(row.getByTestId("split-applies")).toContainText("Closed statements don't change.");
-      await row.getByTestId("split-percent").fill("75");
-      await expect(owed).toHaveText("$359.25");
-      await expect(row).toContainText("You keep 25%");
+      await row.getByTestId("split-change").click();
+      await expect(page).toHaveURL(/\/app\/consignors\/csg_[^#]+#split$/);
+      await page.getByTestId("rule-percent").fill("75");
+      await page.getByTestId("rule-save").click();
+      await expect(page.getByTestId("rule-version")).toHaveCount(2);
+      await page.goto("/app/consignors");
+      const after = page.getByTestId("consignor-row").filter({ hasText: "Tasha K. (sample)" });
+      await expect(after.getByTestId("consignor-owed")).toHaveText("$359.25");
+      await expect(after).toContainText("You keep 25%");
       await page.reload();
       await expect(page.getByTestId("consignor-row").filter({ hasText: "Tasha K. (sample)" }).getByTestId("consignor-owed")).toHaveText("$359.25");
     });
@@ -101,6 +109,12 @@ test.describe("demo journey", () => {
       await row.getByRole("link", { name: "Open statement" }).click();
       await expect(page).toHaveURL(/\/app\/consignors\/csg_/);
       await expect(page.getByTestId("statement-clawbacks")).toHaveText("−$39.28");
+      // V2b (audit M3): the all-weeks view is a closed-by-default ledger disclosure, labelled "not a statement".
+      const ledger = page.getByTestId("ledger");
+      await expect(ledger).not.toHaveAttribute("open", "");
+      await expect(ledger.getByTestId("ledger-not-statement")).toHaveText("Not a statement");
+      await expect(page.getByTestId("statement-summary")).toBeHidden();
+      await ledger.locator(":scope > summary").click();
       const summary = page.getByTestId("statement-summary");
       await expect(summary).toContainText("share before late refunds");
       await expect(summary).toContainText("$2,091.82");
@@ -115,12 +129,16 @@ test.describe("demo journey", () => {
       await expect(page.getByText("Clawback: deduct from next payout").first()).toBeVisible();
     });
 
-    await test.step("7. export the statement as CSV and PDF", async () => {
+    await test.step("7. export the latest closed statement as CSV and PDF; the ledger CSV says it isn't a statement", async () => {
       const [csv] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-csv").click()]);
-      expect(csv.suggestedFilename()).toBe("statement-marcus-r-sample.csv");
+      expect(csv.suggestedFilename()).toBe("statement-1-marcus-r-sample.csv");
       const csvText = (await downloadText(csv)).toString("utf8");
       expect(csvText).toContain("Order ID");
       expect(csvText).toContain("SYN-");
+      expect(csvText).toContain("CLOSING BALANCE");
+      const [ledgerCsv] = await Promise.all([page.waitForEvent("download"), page.getByTestId("ledger-csv").click()]);
+      expect(ledgerCsv.suggestedFilename()).toBe("ledger-marcus-r-sample.csv");
+      expect((await downloadText(ledgerCsv)).toString("utf8")).toContain("LEDGER (ALL WEEKS)");
 
       const [pdf] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-pdf").click()]);
       expect(pdf.suggestedFilename()).toMatch(/\.pdf$/);
@@ -246,6 +264,9 @@ test.describe("weekly settlement loop (v2)", () => {
       await expect(refund.getByTestId("entry-amount")).toHaveText("−$39.28");
       await expect(draft.getByTestId("draft-closing")).toHaveText("$1,209.81");
       await expect(page.getByTestId("step-close")).toHaveAttribute("data-state", "current");
+      // V2b (audit M1): Share / Record payment follow the latest CLOSED statement (#1, paid), not the draft.
+      await expect(page.locator("[data-testid=due-chip]:visible")).toHaveAttribute("data-state", "done");
+      await expect(page.locator("[data-testid=due-chip]:visible")).toContainText("Statement #1: paid in full");
       await v2shot("loop-marcus");
       await row.getByTestId("history-open").click();
       await expect(page.getByTestId("statement-detail")).toHaveAttribute("data-status", "PAID");
@@ -313,6 +334,11 @@ test.describe("weekly settlement loop (v2)", () => {
       await expect(detail).toHaveAttribute("data-status", "PARTIALLY_PAID");
       await expect(row).toHaveAttribute("data-status", "PARTIALLY_PAID");
       await expect(row.getByTestId("history-status")).toHaveText("Partially paid");
+      // the stepper's payment track now says #1 still has money due, next to draft #2's Import → Review → Close
+      const chip = page.locator("[data-testid=due-chip]:visible");
+      await expect(chip).toHaveAttribute("data-state", "due");
+      await expect(chip).toContainText("Statement #1:");
+      await expect(chip).toContainText("still to pay");
       await page.getByTestId("statement-history").evaluate((el) => el.scrollIntoView({ block: "start" }));
       await v2shot("closed-partial");
       const [csv] = await Promise.all([page.waitForEvent("download"), page.getByTestId("share-csv").click()]);
@@ -330,16 +356,132 @@ test.describe("weekly settlement loop (v2)", () => {
       await page.getByTestId("sample-ledger").click();
       await expect(page.getByTestId("detected-format")).toContainText("Whatnot Ledger / Transactions export");
       await expect(page.getByTestId("format-rejected")).toContainText("only has net amounts");
-      await expect(page.getByTestId("mapping-confirm")).toHaveAttribute("aria-disabled", "true");
+      // V2b (audit m7): no greyed Confirm; say where the supported report is instead.
+      await expect(page.getByTestId("mapping-confirm")).toHaveCount(0);
+      await expect(page.getByTestId("where-weekly-report")).toContainText("Where do I find the Weekly Orders Report?");
+      await expect(page.getByTestId("where-weekly-report")).toContainText("Financials");
       await v2shot("import-rejected");
     });
 
     await test.step("edge-case week 48: dry run shows duplicates and the segregated CAD row", async () => {
-      await page.getByRole("button", { name: "Choose another file" }).click();
+      await page.getByRole("button", { name: "Choose another file" }).first().click();
       await page.getByTestId("sample-w48").click();
       await expect(page.getByTestId("detected-format")).toContainText("Whatnot Weekly Orders Report");
       await expect(page.getByTestId("dry-run-facts")).toContainText(/Duplicates skipped\s*1/);
       await expect(page.getByTestId("segregated-currencies")).toContainText("1 row in CAD");
+      await expect(page.getByTestId("preview-issues")).toContainText("1 row in CAD was set aside");
+      await expect(page.getByTestId("dry-run-summary")).toContainText(/skip 1 duplicate[,.]/);
+    });
+  });
+});
+
+test.describe("weekly loop across consignors (v2b)", () => {
+  test("landing statement #2 + 5-step loop; This week batch close; due chip; export latest statements", async ({ page }, info) => {
+    test.setTimeout(120_000);
+    const p = info.project.name;
+    if (p === "mobile") await page.setViewportSize({ width: 390, height: 844 });
+    const shot = async (name: string) => {
+      await page.waitForTimeout(450); // let tallies settle
+      await page.screenshot({ path: path.join(SHOTS, `v2b-${p}-${name}.png`), animations: "disabled" });
+    };
+
+    await test.step("landing: statement #2 (opening from #1, late refund, payment, closing) and the 5-step loop", async () => {
+      await freshStart(page);
+      await page.reload();
+      const teaser = page.getByTestId("landing-statement");
+      await teaser.scrollIntoViewIfNeeded();
+      await expect(teaser).toContainText("Consignment statement #2");
+      await expect(teaser).toContainText("Opening balance (statement #1)");
+      await expect(teaser).toContainText("$842.73");
+      await expect(teaser).toContainText("SYN-41013");
+      await expect(teaser).toContainText("−$39.28");
+      await expect(teaser).toContainText("Payment Nov 16, for #1");
+      await expect(teaser).toContainText("$1,209.81");
+      await expect(teaser).toContainText("Closing balance");
+      await teaser.evaluate((el) => window.scrollTo(0, el.getBoundingClientRect().top + window.scrollY - 24));
+      await shot("landing-teaser");
+      const loop = page.getByTestId("how-loop");
+      await expect(loop.locator("li")).toHaveCount(5);
+      for (const step of ["Import", "Review", "Close", "Share", "Record payment"]) await expect(loop).toContainText(step);
+    });
+
+    await test.step("consignors: export latest statements skips consignors with nothing closed", async () => {
+      await page.goto("/app?demo=1");
+      await expect(page.getByTestId("kpi-sold")).toHaveText("$5,388.00");
+      await page.goto("/app/consignors");
+      await expect(page.getByTestId("export-all-help")).toContainText("Skipped, nothing closed yet: Tasha K. (sample)");
+      const downloads: string[] = [];
+      page.on("download", (d) => downloads.push(d.suggestedFilename()));
+      await page.getByTestId("export-all").click();
+      await expect.poll(() => downloads.length).toBe(2);
+      expect(downloads[0]).toBe("statement-1-marcus-r-sample.pdf");
+      expect(downloads[1]).toMatch(/^latest-statements-\d{4}-\d{2}-\d{2}\.csv$/);
+      page.removeAllListeners("download");
+    });
+
+    await test.step("overview: This week at the top; batch close through Sun, Nov 15 closes Tasha and skips Marcus with a reason", async () => {
+      await page.goto("/app");
+      const week = page.getByTestId("this-week");
+      await expect(week).toBeVisible();
+      const box = await week.boundingBox();
+      const kept = await page.getByTestId("kpi-kept").boundingBox();
+      expect(box!.y).toBeLessThan(kept!.y); // above "You kept"
+      const marcus = week.getByTestId("overview-consignor").filter({ hasText: "Marcus" });
+      const tasha = week.getByTestId("overview-consignor").filter({ hasText: "Tasha" });
+      await expect(marcus.getByTestId("week-ready")).toHaveAttribute("data-ready", "false");
+      await expect(marcus.getByTestId("week-ready")).toContainText("Statement #2 starts Nov 16");
+      await expect(tasha.getByTestId("week-ready")).toHaveAttribute("data-ready", "true");
+      const batch = page.getByTestId("batch-close");
+      await expect(batch).toHaveText("Close all ready statements through Sun, Nov 15");
+      await shot("overview-this-week");
+      await batch.click();
+      await expect(page.getByRole("dialog", { name: "Close 1 statement through Sun, Nov 15?" })).toContainText("Closed statements never change");
+      await page.getByTestId("batch-confirm").click();
+      const results = page.getByTestId("batch-results");
+      await expect(results.locator("[data-testid=batch-result][data-outcome=closed]")).toContainText("Tasha K. (sample): Statement #1 closed through Nov 15, 2026");
+      await expect(results.locator("[data-testid=batch-result][data-outcome=skipped]")).toContainText("Marcus R. (sample): skipped (Statement #2 starts Nov 16)");
+      await expect(page.getByTestId("awaiting-payment")).toContainText("Tasha K. (sample), statement #1");
+      // no full week left open: the batch falls back to the latest sale date (engine suggestion)
+      await expect(batch).toHaveText("Close all ready statements through Thu, Nov 19 (latest sale)");
+      await results.scrollIntoViewIfNeeded();
+      await shot("overview-batch-closed");
+    });
+
+    await test.step("Tasha: the stepper shows #1 still to pay next to draft #2; Record payment opens #1", async () => {
+      await page.getByTestId("this-week").getByRole("link", { name: "Tasha K. (sample)" }).first().click();
+      await expect(page.getByTestId("draft-statement")).toContainText("Statement #2");
+      const chip = page.locator("[data-testid=due-chip]:visible");
+      await expect(chip).toHaveAttribute("data-state", "due");
+      await expect(chip).toContainText("Statement #1:");
+      await expect(chip).toContainText("still to pay");
+      if (p === "mobile") {
+        // m6: the sticky close bar is the close action; the stepper doesn't add a second one
+        await expect(page.locator("[data-testid=loop-action]:visible")).toHaveCount(0);
+      }
+      await shot("consignor-loop-due");
+      await page.locator("[data-testid=step-pay]:visible").click();
+      await expect(page.getByTestId("statement-detail")).toHaveAttribute("data-status", "CLOSED");
+      await expect(page.getByTestId("statement-pay-amount")).toBeInViewport();
+      await page.getByTestId("statement-history").evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await shot("statement-history");
+    });
+
+    await test.step("consignors: every consignor now has a latest statement to export; owed sits under its label", async () => {
+      await page.goto("/app/consignors");
+      await expect(page.getByTestId("export-all-help")).not.toContainText("Skipped");
+      const row = page.getByTestId("consignor-row").filter({ hasText: "Marcus" });
+      const label = await row.getByText("Owed", { exact: true }).boundingBox();
+      const value = await row.getByTestId("consignor-owed").boundingBox();
+      expect(Math.abs(label!.x + label!.width - (value!.x + value!.width))).toBeLessThan(2); // right edges line up
+    });
+
+    await test.step("import a rejected format → no Confirm, where to find the right report", async () => {
+      await page.goto("/app/import");
+      await page.getByTestId("sample-ledger").click();
+      await expect(page.getByTestId("format-rejected")).toBeVisible();
+      await expect(page.getByTestId("mapping-confirm")).toHaveCount(0);
+      await page.getByTestId("format-rejected").evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await shot("import-rejected");
     });
   });
 });

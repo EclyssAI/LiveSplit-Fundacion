@@ -178,14 +178,19 @@ export function DraftStatement({
         ? `Accept the estimated fees for ${plural(softItems, "item")} to close.`
         : `Review the warnings for ${plural(softItems, "item")} and tick the box to close.`,
     );
-  const blocked = reasons.length > 0;
   const end = d.periodEnd;
+  // The engine always gives a draft an end date (also for correction-only / undated drafts); guard anyway.
+  if (!empty && !end) reasons.push("This statement has no end date yet. Import a dated report to set one.");
+  const blocked = reasons.length > 0;
   const endLabel = end ? formatDate(end) : "";
   const ends = end && !d.suggestedEnds.includes(end) ? [...d.suggestedEnds, end] : d.suggestedEnds;
   const latest = d.suggestedEnds[d.suggestedEnds.length - 1];
 
   function close() {
-    if (!end) return;
+    if (!end) {
+      setCloseError("This statement has no end date yet. Import a dated report to set one.");
+      return;
+    }
     const r = actions.closeStatement(st.consignor.id, end, { acknowledgeEstimatedFees: ack });
     if (!r.ok) {
       setCloseError(r.error);
@@ -215,7 +220,7 @@ export function DraftStatement({
           <p className="mt-1 text-base text-ink-2">
             {empty
               ? "Open. Nothing has happened since the last close."
-              : `Open since ${formatDate(d.periodStart)}. Nothing here is final until you close it.`}
+              : `${d.periodStart ? `Open since ${formatDate(d.periodStart)}` : "Open"}. Nothing here is final until you close it.`}
           </p>
         </div>
         {d.suggestedEnds.length && d.periodStart ? (
@@ -324,9 +329,9 @@ export function DraftStatement({
               setCloseError(null);
               setConfirming(true);
             }}
-            className="h-auto min-h-10 w-full shrink-0 whitespace-normal py-2 text-center sm:w-auto"
+            className="h-auto min-h-10 w-full shrink-0 !whitespace-normal py-2 text-center sm:w-auto"
           >
-            Close statement #{d.number} through {endLabel}
+            {endLabel ? `Close statement #${d.number} through ${endLabel}` : `Close statement #${d.number}`}
           </Button>
         </div>
       ) : null}

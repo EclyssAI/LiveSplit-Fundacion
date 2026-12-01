@@ -143,7 +143,8 @@ Changes apply immediately; they are undoable from a toast and announced through 
 **Tabs.** Text tabs with a 2px ink underline on the active one; inactive tabs ink-2. `role=tablist`; arrow keys move
 between tabs and Home/End jump. On mobile they scroll horizontally, never wrap.
 
-**Toasts.** Bottom-left on desktop, bottom-center above the tab bar on mobile. Surface, shadow-float, radius md, max one
+**Toasts.** Top-right on desktop, top-center below the top bar on mobile (re-audit V2 m5: a bottom toast covered
+payment forms and the sticky close/confirm bars). Surface, shadow-float, radius md, max one
 visible. `aria-live=polite`; errors use `role=alert` and stay until dismissed. Success auto-hides after 6s and pauses on
 hover or focus. The text mirrors the action: "Export statement" produces "Statement exported". Undo is offered after a
 split change or a removal.

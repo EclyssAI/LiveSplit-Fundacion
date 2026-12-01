@@ -342,7 +342,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     issues.push({
       code: "currency_unsupported",
       severity: "warning",
-      message: `${v.rows} row${v.rows === 1 ? "" : "s"} in ${currency} were set aside and not added to any total. LiveSplit only sums USD; amounts in different currencies are never mixed.`,
+      message: `${v.rows} row${v.rows === 1 ? "" : "s"} in ${currency} ${v.rows === 1 ? "was" : "were"} set aside and not added to any total. LiveSplit only sums USD; amounts in different currencies are never mixed.`,
     });
   }
 

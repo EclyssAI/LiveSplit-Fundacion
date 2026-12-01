@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { addDays, BASE_LABELS, bpsToPercentString, parseMoney, statementToCsv, statementToPdf, type ConsignorResult, type LineResult } from "@/core";
+import { addDays, BASE_LABELS, bpsToPercentString, parseMoney, statementToCsv, type ConsignorResult, type LineResult } from "@/core";
 import { AffixInput, Button, ButtonLink, cn, Field, Input, MoneyValue, Pill, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
 import { actions, statementsOf, useWorkspace } from "@/lib/workspace-store";
@@ -12,7 +12,7 @@ import { downloadBlob, slug } from "./download";
 import { formatDate, formatPeriod, plural, splitLabel, todayIso } from "./format";
 import { LoopStepper, loopSteps, type StepKey } from "./LoopStepper";
 import { RuleHistory } from "./RuleHistory";
-import { readShopName, StatementHistory } from "./StatementHistory";
+import { downloadStatementCsv, downloadStatementPdf, StatementHistory } from "./StatementHistory";
 
 function LineStatus({ r }: { r: LineResult }) {
   return (
@@ -57,11 +57,11 @@ function RecordPayout({ cr }: { cr: ConsignorResult }) {
     setFormError(null);
     setAmount("");
     setNote("");
-    toast({ message: "Payout recorded" });
+    toast({ message: "Payment recorded. It counts on the next statement." });
   }
 
   return (
-    <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[10rem_11rem_1fr_auto] sm:items-start" aria-label="Record payout">
+    <form onSubmit={submit} className="grid gap-4 sm:grid-cols-[10rem_11rem_1fr_auto] sm:items-start" aria-label="Record a payment not tied to a statement">
       <Field label="Amount" error={error}>
         {(ids) => <AffixInput {...ids} prefix="$" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" data-testid="payout-amount" />}
       </Field>
@@ -72,8 +72,8 @@ function RecordPayout({ cr }: { cr: ConsignorResult }) {
         {(ids) => <Input {...ids} value={note} onChange={(e) => setNote(e.target.value)} maxLength={140} />}
       </Field>
       <div className="flex sm:pt-[26px]">
-        <Button type="submit" variant="primary" data-testid="record-payout" className="w-full sm:w-auto">
-          Record payout
+        <Button type="submit" data-testid="record-payout" className="w-full sm:w-auto">
+          Record other payment
         </Button>
       </div>
       {formError ? (
@@ -101,6 +101,9 @@ export function StatementScreen() {
     if (!cr || viewed.current === id) return;
     viewed.current = id;
     track("statement_viewed");
+    // Deep links (#split from the consignor list, #history from the overview) once the page has rendered.
+    const hash = window.location.hash.slice(1);
+    if (hash) requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ block: "start" }));
   }, [cr, id]);
 
   if (!ready) return <PageSkeleton />;
@@ -123,10 +126,10 @@ export function StatementScreen() {
   const ruleDefaultFrom = closedThrough ? addDays(closedThrough, 1) : (st.draft.periodStart ?? todayIso());
   const numbers = new Map(st.closed.map((s) => [s.id, s.number]));
   const numberOf = (sid: string) => numbers.get(sid) ?? null;
-  const { steps, focus } = loopSteps(st, ack);
+  const { steps, pay } = loopSteps(st, ack);
 
   const period = formatPeriod(cr.lines.map((l) => l.line.date));
-  const periodLabel = period ?? "All imported sales";
+  const periodLabel = period ?? "no dated sales yet";
   const rulePct = bpsToPercentString(c.rule.consignorBps);
   const negative = cr.balance < 0;
 
@@ -135,41 +138,45 @@ export function StatementScreen() {
     requestAnimationFrame(() => document.getElementById(elId)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
-  function openStatement(n: number | null) {
+  function openStatement(n: number | null, target = "statement-detail") {
     setOpen(n);
-    if (n !== null) scrollTo("statement-detail");
+    if (n !== null) scrollTo(target);
   }
 
   function go(k: StepKey) {
     if (k === "review") scrollTo(st.draft.blockers.length ? "draft-blockers" : "draft");
     else if (k === "close") scrollTo("draft");
-    else {
-      const n = focus ?? lastClosed?.number ?? null;
-      if (n !== null) openStatement(n);
-      else scrollTo("history");
-    }
+    else if (lastClosed) openStatement(lastClosed.number, k === "share" ? "statement-share" : "statement-pay");
+    else scrollTo("history");
   }
 
+  /** Header export = the latest CLOSED statement (the file a consignor gets), never the all-weeks ledger. */
   function exportCsv() {
-    if (!cr) return;
-    downloadBlob(statementToCsv(cr), `statement-${slug(cr.consignor.name)}.csv`, "text/csv;charset=utf-8");
-    track("export_csv", { kind: "statement" });
-    toast({ message: "Statement exported as CSV" });
+    if (!lastClosed) return;
+    downloadStatementCsv(st, lastClosed.number);
+    track("export_csv", { kind: "closed_statement" });
+    toast({ message: `Statement #${lastClosed.number} downloaded as CSV` });
   }
 
   async function exportPdf() {
-    if (!cr) return;
+    if (!lastClosed) return;
     setPdfBusy(true);
     try {
-      const bytes = await statementToPdf(cr, { sellerName: readShopName(), generatedAt: formatDate(todayIso()), periodLabel });
-      downloadBlob(new Uint8Array(bytes), `statement-${slug(cr.consignor.name)}.pdf`, "application/pdf");
-      track("export_pdf", { kind: "statement" });
-      toast({ message: "Statement exported as PDF" });
+      await downloadStatementPdf(st, lastClosed.number);
+      track("export_pdf", { kind: "closed_statement" });
+      toast({ message: `Statement #${lastClosed.number} downloaded as PDF` });
     } catch (e) {
-      toast({ message: `Export failed: ${e instanceof Error ? e.message : "unknown error"}. Your data is unchanged.`, tone: "error" });
+      toast({ message: `Download failed: ${e instanceof Error ? e.message : "unknown error"}. Your data is unchanged.`, tone: "error" });
     } finally {
       setPdfBusy(false);
     }
+  }
+
+  function exportLedger() {
+    if (!cr) return;
+    downloadBlob(statementToCsv(cr), `ledger-${slug(cr.consignor.name)}.csv`, "text/csv;charset=utf-8");
+    track("export_csv", { kind: "ledger" });
+    toast({ message: "Ledger downloaded as CSV (not a statement)" });
   }
 
   return (
@@ -193,6 +200,17 @@ export function StatementScreen() {
           <p className="text-base text-ink">
             Split {splitLabel(c.rule.consignorBps)}: {rulePct} of each sale, worked out on {BASE_LABELS[c.rule.base].toLowerCase()}.
           </p>
+          <div className="no-print mt-2 flex flex-wrap items-center gap-2">
+            <Button size="sm" onClick={() => void exportPdf()} loading={pdfBusy} loadingLabel="Downloading…" aria-disabled={!lastClosed || undefined} aria-describedby="export-latest-help" data-testid="export-pdf">
+              {lastClosed ? `Statement #${lastClosed.number} PDF` : "Statement PDF"}
+            </Button>
+            <Button size="sm" onClick={exportCsv} aria-disabled={!lastClosed || undefined} aria-describedby="export-latest-help" data-testid="export-csv">
+              {lastClosed ? `Statement #${lastClosed.number} CSV` : "Statement CSV"}
+            </Button>
+            <span id="export-latest-help" className="text-sm text-ink-3">
+              {lastClosed ? "Latest closed statement, the file to send." : `Nothing to download yet: close statement #${st.draft.number} first.`}
+            </span>
+          </div>
         </div>
         <div
           className={cn(
@@ -211,7 +229,7 @@ export function StatementScreen() {
         </div>
       </header>
 
-      <LoopStepper steps={steps} onGo={go} />
+      <LoopStepper steps={steps} pay={pay} onGo={go} />
 
       <DraftStatement
         st={st}
@@ -229,29 +247,32 @@ export function StatementScreen() {
 
       <StatementHistory st={st} open={open} onOpen={openStatement} numberOf={numberOf} />
 
-      <Panel title="Split rule" id="split" className="no-print">
+      <Panel title="Split rule" id="split" className="no-print scroll-mt-24">
         <RuleHistory key={`${c.id}-${closedThrough ?? "open"}`} consignor={c} defaultFrom={ruleDefaultFrom} closedThrough={closedThrough} />
       </Panel>
 
-      <section aria-labelledby="account-title" className="flex flex-col gap-6 border-t border-line pt-8">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h2 id="account-title" className="type-heading text-xl">
-              Account to date
-            </h2>
-            <p className="max-w-[70ch] text-base text-ink-2">Every sale and payment since the first import, across all statements. The balance owed above comes from here.</p>
-          </div>
-          <div className="no-print flex flex-wrap gap-3">
-            <Button onClick={() => void exportPdf()} loading={pdfBusy} loadingLabel="Exporting…" data-testid="export-pdf">
-              Export PDF
-            </Button>
-            <Button onClick={exportCsv} data-testid="export-csv">
-              Export CSV
-            </Button>
-            <Button variant="quiet" onClick={() => window.print()}>
-              Print
-            </Button>
-          </div>
+      <details id="ledger" className="group no-print scroll-mt-24 rounded-md border border-line bg-surface" data-testid="ledger">
+        <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-4 sm:px-6 [&::-webkit-details-marker]:hidden">
+          <span className="flex flex-wrap items-center gap-2">
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden className="shrink-0 text-ink-2 transition-transform duration-[var(--motion-fast)] group-open:rotate-90">
+              <path d="M6 3.5L10.5 8 6 12.5" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+            <span className="type-heading text-lg">Ledger (all weeks)</span>
+            <Pill kind="neutral" data-testid="ledger-not-statement">
+              Not a statement
+            </Pill>
+          </span>
+          <span className="text-sm text-ink-3">For checking. Send {c.name.replace(/\s*\(sample\)$/, "")} the closed statements above.</span>
+        </summary>
+        <div className="flex flex-col gap-6 border-t border-line px-4 py-5 sm:px-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="max-w-[70ch] text-base text-ink-2">
+            Every sale and payment since the first import, across all weeks. The balance owed at the top comes from here. It&rsquo;s a working view, not a
+            statement: statements are the closed weeks.
+          </p>
+          <Button size="sm" variant="quiet" onClick={exportLedger} data-testid="ledger-csv">
+            Download ledger CSV
+          </Button>
         </div>
 
       <section aria-labelledby="summary-title" className="print-avoid-break grid gap-6 rounded-md border border-line bg-surface px-5 py-5 sm:px-6 lg:grid-cols-[1fr_minmax(22rem,28rem)]">
@@ -439,14 +460,14 @@ export function StatementScreen() {
 
       <Panel title="All payments" id="payouts">
         {cr.payouts.length === 0 ? (
-          <p className="mb-5 text-base text-ink-2">No payouts recorded yet.</p>
+          <p className="mb-5 text-base text-ink-2">No payments recorded yet.</p>
         ) : (
           <ul className="mb-5 flex flex-col divide-y divide-line">
             {cr.payouts.map((p) => (
               <li key={p.id} className="flex flex-wrap items-center justify-between gap-3 py-2.5 first:pt-0">
                 <div>
                   <p className="text-base">{formatDate(p.date)}</p>
-                  <p className="text-sm text-ink-3">{p.note || "Payout recorded"}</p>
+                  <p className="text-sm text-ink-3">{p.note || "Payment recorded"}</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <MoneyValue cents={p.amount} deduction tone="ink" />
@@ -459,7 +480,7 @@ export function StatementScreen() {
                       toast(
                         r.ok
                           ? {
-                              message: "Payout removed",
+                              message: "Payment removed",
                               action: {
                                 label: "Undo",
                                 onClick: () => actions.recordPayout({ consignorId: p.consignorId, amount: p.amount, date: p.date, note: p.note }),
@@ -477,13 +498,15 @@ export function StatementScreen() {
           </ul>
         )}
         <div className="no-print border-t border-line pt-5">
-          <h3 className="type-heading text-lg">Record a payment not tied to a statement</h3>
-          <p className="mb-3 mt-1 text-sm text-ink-3">For advances or anything paid outside a statement. It counts on the next statement. To pay a closed statement, open it above.</p>
+          <h3 className="type-heading text-lg">Payment not tied to a statement</h3>
+          <p className="mb-3 mt-1 text-sm text-ink-3">
+            Only for advances or anything paid outside a statement; it counts on the next statement. To pay a statement, use Record payment on the closed statement above.
+          </p>
           <RecordPayout cr={cr} />
         </div>
       </Panel>
-
-      </section>
+        </div>
+      </details>
 
       <p className="text-sm text-ink-3">
         {plural(cr.lines.length, "line")}, every one traceable to a Whatnot Order ID. Independent tool. Not affiliated with Whatnot, Inc. Not tax advice.

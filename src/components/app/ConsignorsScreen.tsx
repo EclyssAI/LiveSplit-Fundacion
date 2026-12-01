@@ -2,16 +2,16 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
-import { SELF_OWNER, statementToCsv, suggestConsignorTags, type SplitBase } from "@/core";
+import { addDays, closedView, SELF_OWNER, statementViewToCsv, suggestConsignorTags, type SplitBase } from "@/core";
 import { AffixInput, Button, ButtonLink, Dialog, Field, Input, MoneyValue, Pill, Select, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
 import { actions, statementsOf, useWorkspace } from "@/lib/workspace-store";
 import { EmptyState, PageHeader, PageSkeleton, Panel } from "./AppShell";
-import { downloadBlob, slug } from "./download";
-import { plural } from "./format";
-import { BalanceValue, BASE_OPTIONS, ruleShort } from "./shared";
-import { SplitEditor } from "./SplitEditor";
+import { downloadBlob } from "./download";
+import { formatDate, plural, todayIso } from "./format";
+import { BalanceValue, BASE_OPTIONS, ruleSentence, ruleShort } from "./shared";
 import { LoopSummary } from "./statement-ui";
+import { downloadStatementPdf } from "./StatementHistory";
 
 function AddConsignorForm({ initialTag = "", focusOnMount = false }: { initialTag?: string; focusOnMount?: boolean }) {
   const toast = useToast();
@@ -101,17 +101,27 @@ function ConsignorsInner() {
   const untagged = ledger.lines.filter((r) => r.owner === SELF_OWNER && r.ownerSource === "default" && !r.excluded).length;
   const suggestions = suggestConsignorTags(workspace);
 
+  // "Export all statements" = the LATEST CLOSED statement of each consignor (audit V2 M3), never the all-weeks ledger.
+  const all = ledger.consignors.map((c) => statementsOf(workspace, ledger, c.consignor.id));
+  const latest = all.flatMap((st) => (st.closed.length ? [{ st, number: st.closed[st.closed.length - 1]!.number }] : []));
+  const without = all.filter((st) => st.closed.length === 0).map((st) => st.consignor.name);
+
   async function exportAll() {
+    if (!latest.length) return;
     setExporting(true);
     try {
-      for (const c of ledger.consignors) {
-        downloadBlob(statementToCsv(c), `statement-${slug(c.consignor.name)}.csv`, "text/csv;charset=utf-8");
-        track("export_csv", { kind: "statement_batch" });
-        await new Promise((r) => setTimeout(r, 250));
+      for (const { st, number } of latest) {
+        await downloadStatementPdf(st, number);
+        track("export_pdf", { kind: "statement_batch" });
+        await new Promise((r) => setTimeout(r, 300));
       }
-      toast({ message: `${plural(ledger.consignors.length, "statement")} exported` });
+      // One combined CSV: each statement's own block, as the core writer prints it, one after another.
+      const csv = latest.map(({ st, number }) => statementViewToCsv(closedView(st, number))).join("\r\n");
+      downloadBlob(csv, `latest-statements-${todayIso()}.csv`, "text/csv;charset=utf-8");
+      track("export_csv", { kind: "statement_batch" });
+      toast({ message: `${plural(latest.length, "latest statement")} downloaded: one PDF each, plus one combined CSV` });
     } catch (e) {
-      toast({ message: `Export failed: ${e instanceof Error ? e.message : "unknown error"}. Your data is unchanged.`, tone: "error" });
+      toast({ message: `Download failed: ${e instanceof Error ? e.message : "unknown error"}. Your data is unchanged.`, tone: "error" });
     } finally {
       setExporting(false);
     }
@@ -121,12 +131,26 @@ function ConsignorsInner() {
     <>
       <PageHeader
         title="Consignors"
-        meta={ledger.consignors.length ? `${plural(ledger.consignors.length, "consignor")}. Change a split and every balance re-tallies.` : undefined}
+        meta={ledger.consignors.length ? `${plural(ledger.consignors.length, "consignor")}. Splits are changed on each consignor's page, as a dated new version.` : undefined}
         actions={
           ledger.consignors.length ? (
-            <Button onClick={() => void exportAll()} loading={exporting} loadingLabel="Exporting…">
-              Export all statements
-            </Button>
+            <div className="flex flex-col items-start gap-1 sm:items-end">
+              <Button
+                onClick={() => void exportAll()}
+                loading={exporting}
+                loadingLabel="Downloading…"
+                aria-disabled={latest.length === 0 || undefined}
+                aria-describedby="export-all-help"
+                data-testid="export-all"
+              >
+                Export latest statements
+              </Button>
+              <p id="export-all-help" className="max-w-[34rem] text-sm text-ink-3 sm:text-right" data-testid="export-all-help">
+                {latest.length === 0
+                  ? "Nothing to export yet: no consignor has a closed statement."
+                  : `Latest closed statement of each consignor (PDF each + one CSV).${without.length ? ` Skipped, nothing closed yet: ${without.join(", ")}.` : ""}`}
+              </p>
+            </div>
           ) : null
         }
       />
@@ -188,11 +212,6 @@ function ConsignorsInner() {
                     <dt className="text-sm text-ink-2">Owed</dt>
                     <dd>
                       <MoneyValue cents={c.owed} tone="consignor" size="lg" animate data-testid="consignor-owed" />
-                      {c.linesMissingCost > 0 ? (
-                        <Pill kind="incomplete" className="mt-1">
-                          Not final: {c.linesMissingCost} need cost
-                        </Pill>
-                      ) : null}
                     </dd>
                   </div>
                   <div>
@@ -207,8 +226,13 @@ function ConsignorsInner() {
                       <MoneyValue cents={c.balance} tone="consignor" size="lg" animate data-testid="consignor-balance" />
                     </dd>
                   </div>
-                  {c.balance < 0 || c.clawbacks > 0 ? (
+                  {c.balance < 0 || c.clawbacks > 0 || c.linesMissingCost > 0 ? (
                     <div className="col-span-3 flex flex-wrap justify-end gap-2 pt-1">
+                      {c.linesMissingCost > 0 ? (
+                        <Pill kind="incomplete" data-testid="consignor-not-final">
+                          Not final: {c.linesMissingCost} need cost
+                        </Pill>
+                      ) : null}
                       {c.clawbacks > 0 ? (
                         <Pill kind="refund">
                           Late refunds: <MoneyValue cents={c.clawbacks} deduction tone="negative" />
@@ -219,8 +243,30 @@ function ConsignorsInner() {
                   ) : null}
                 </dl>
               </div>
-              <div className="border-t border-line px-4 py-4 sm:px-6">
-                <SplitEditor consignor={c.consignor} balance={c.balance} compact closedThrough={closedThrough} />
+              <div className="flex flex-col gap-1 border-t border-line px-4 py-3 sm:px-6" data-testid="split-readonly">
+                <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-base">
+                  <span>
+                    <span className="type-label">Split {ruleShort(c.consignor)}</span>
+                    <span className="text-ink-2">
+                      {" "}
+                      · {plural(c.consignor.rules.length, "version")}
+                    </span>
+                  </span>
+                  <Link
+                    href={`/app/consignors/${c.consignor.id}#split`}
+                    className="touch-target type-label text-ink underline underline-offset-4"
+                    data-testid="split-change"
+                    aria-label={`Change ${c.consignor.name}'s split`}
+                  >
+                    Change <span aria-hidden>→</span>
+                  </Link>
+                </p>
+                <p className="text-sm text-ink-2">{ruleSentence(c.consignor)}</p>
+                <p className="text-sm text-ink-3" data-testid="split-applies">
+                  {closedThrough
+                    ? `A new version can start on ${formatDate(addDays(closedThrough, 1))} or later. Closed statements don't change.`
+                    : "No statement is closed yet, so a new version can start from any date. Closed statements don't change."}
+                </p>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-6">
                 <ButtonLink href={`/app/consignors/${c.consignor.id}`} variant="secondary" size="sm">

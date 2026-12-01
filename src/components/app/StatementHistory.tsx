@@ -27,6 +27,22 @@ export function readShopName(): string {
   }
 }
 
+/** File base name of a closed statement: "statement-2-marcus-r-sample". */
+export function statementFileBase(st: ConsignorStatements, number: number): string {
+  return `statement-${number}-${slug(st.consignor.name)}`;
+}
+
+/** Download closed statement #number as CSV (engine view → core writer; no maths here). */
+export function downloadStatementCsv(st: ConsignorStatements, number: number): void {
+  downloadBlob(statementViewToCsv(closedView(st, number)), `${statementFileBase(st, number)}.csv`, "text/csv;charset=utf-8");
+}
+
+/** Download closed statement #number as PDF. Throws if the PDF can't be built. */
+export async function downloadStatementPdf(st: ConsignorStatements, number: number): Promise<void> {
+  const bytes = await statementViewToPdf(closedView(st, number), { sellerName: readShopName(), generatedAt: formatDate(todayIso()) });
+  downloadBlob(new Uint8Array(bytes), `${statementFileBase(st, number)}.pdf`, "application/pdf");
+}
+
 function RecordPayment({ st, c }: { st: ConsignorStatements; c: ClosedStatementView }) {
   const toast = useToast();
   const [amount, setAmount] = useState(() => (c.remaining > 0 ? centsToDecimalString(c.remaining) : ""));
@@ -90,11 +106,10 @@ function StatementDetail({ st, number, numberOf, onOpen }: { st: ConsignorStatem
   const c = st.closed.find((s) => s.number === number);
   if (!c) return null;
   const v = closedView(st, number);
-  const base = `statement-${number}-${slug(st.consignor.name)}`;
   const text = statementText(v, { paid: c.paid, remaining: c.remaining });
 
   function exportCsv() {
-    downloadBlob(statementViewToCsv(v), `${base}.csv`, "text/csv;charset=utf-8");
+    downloadStatementCsv(st, number);
     track("export_csv", { kind: "closed_statement" });
     toast({ message: `Statement #${number} downloaded as CSV` });
   }
@@ -102,8 +117,7 @@ function StatementDetail({ st, number, numberOf, onOpen }: { st: ConsignorStatem
   async function exportPdf() {
     setPdfBusy(true);
     try {
-      const bytes = await statementViewToPdf(v, { sellerName: readShopName(), generatedAt: formatDate(todayIso()) });
-      downloadBlob(new Uint8Array(bytes), `${base}.pdf`, "application/pdf");
+      await downloadStatementPdf(st, number);
       track("export_pdf", { kind: "closed_statement" });
       toast({ message: `Statement #${number} downloaded as PDF` });
     } catch (e) {
@@ -190,7 +204,7 @@ function StatementDetail({ st, number, numberOf, onOpen }: { st: ConsignorStatem
 
         <EntriesTable entries={c.entries} numberOf={numberOf} onOpenStatement={onOpen} caption={`Entries on closed statement #${c.number}`} />
 
-        <section aria-labelledby="share-title" className="no-print flex flex-col gap-3 border-t border-line pt-5">
+        <section id="statement-share" aria-labelledby="share-title" className="no-print scroll-mt-24 flex flex-col gap-3 border-t border-line pt-5">
           <h4 id="share-title" className="type-heading text-lg">
             Share
           </h4>
@@ -215,7 +229,7 @@ function StatementDetail({ st, number, numberOf, onOpen }: { st: ConsignorStatem
           </details>
         </section>
 
-        <section aria-labelledby="pay-title" className="no-print flex flex-col gap-3 border-t border-line pt-5">
+        <section id="statement-pay" aria-labelledby="pay-title" className="no-print scroll-mt-24 flex flex-col gap-3 border-t border-line pt-5">
           <h4 id="pay-title" className="type-heading text-lg">
             Record payment
           </h4>

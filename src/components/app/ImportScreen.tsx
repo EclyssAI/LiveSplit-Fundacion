@@ -82,6 +82,26 @@ function Facts({ batch, matched, future, testId }: { batch: ImportOutcome["batch
 
 const SPREADSHEET_EXT = /\.(xlsx|xls|numbers|ods)$/i;
 
+/** Display copy fix: the engine says "1 row in CAD were set aside"; read it as "1 row … was". */
+function issueText(i: Issue): string {
+  return i.code === "currency_unsupported" ? i.message.replace(/^1 row in (\S+) were /, "1 row in $1 was ") : i.message;
+}
+
+/** Where the supported file lives in Seller Hub (shown when a file is rejected). */
+function WhereToFind({ open = false }: { open?: boolean }) {
+  return (
+    <details className="rounded-sm border border-line bg-surface px-4 py-3" open={open || undefined} data-testid="where-weekly-report">
+      <summary className="cursor-pointer type-label text-ink">Where do I find the Weekly Orders Report?</summary>
+      <ol className="mt-2 flex list-decimal flex-col gap-1 pl-5 text-base text-ink-2">
+        <li>Open Seller Hub on whatnot.com and go to Financials.</li>
+        <li>Open Statements.</li>
+        <li>Download the weekly orders report for the week you want (CSV).</li>
+        <li>Drop that file here. One week per file; weeks you already imported are skipped.</li>
+      </ol>
+    </details>
+  );
+}
+
 function IssueList({ issues, testId }: { issues: Issue[]; testId?: string }) {
   const errors = issues.filter((i) => i.severity === "error");
   const warnings = issues.filter((i) => i.severity === "warning");
@@ -99,7 +119,7 @@ function IssueList({ issues, testId }: { issues: Issue[]; testId?: string }) {
               <Pill kind={kind} className="mt-[-1px] hidden sm:inline-flex" plain={kind === "neutral"}>
                 {word}
               </Pill>
-              <span className="text-ink">{i.message}</span>
+              <span className="text-ink">{issueText(i)}</span>
             </li>
           ))}
         </ul>
@@ -590,6 +610,9 @@ export function ImportScreen() {
                   <p className="type-heading text-lg text-negative">This file can&rsquo;t be imported</p>
                   <p className="max-w-[70ch] text-base text-ink">{format?.note}</p>
                 </div>
+              ) : null}
+              {rejected ? (
+                <WhereToFind open />
               ) : format?.kind === "spreadsheet" && format.note ? (
                 <p className="max-w-[70ch] text-sm text-ink-2">{format.note}</p>
               ) : null}
@@ -650,8 +673,8 @@ export function ImportScreen() {
           <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 flex flex-col gap-3 rounded-md border border-ink bg-surface px-4 py-3 shadow-float sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:bottom-4">
             <div className="min-w-0 text-base">
               {rejected ? (
-                <p className="text-negative" data-testid="confirm-blocked">
-                  {format?.label} files can&rsquo;t be imported. Use the Weekly Orders Report instead.
+                <p className="text-ink-2" data-testid="confirm-blocked">
+                  Nothing to import from this file. Choose the Weekly Orders Report instead.
                 </p>
               ) : problems.length ? (
                 <ul className="flex flex-col gap-1 text-negative" role="alert">
@@ -669,10 +692,18 @@ export function ImportScreen() {
               ) : null}
             </div>
             <div className="flex shrink-0 gap-3">
-              <Button onClick={() => setPreview(null)}>Cancel</Button>
-              <Button variant="primary" data-testid="mapping-confirm" aria-disabled={problems.length > 0 || rejected || undefined} onClick={confirmImport}>
-                Confirm import
-              </Button>
+              {rejected ? (
+                <Button variant="primary" onClick={() => setPreview(null)} data-testid="choose-another">
+                  Choose another file
+                </Button>
+              ) : (
+                <>
+                  <Button onClick={() => setPreview(null)}>Cancel</Button>
+                  <Button variant="primary" data-testid="mapping-confirm" aria-disabled={problems.length > 0 || undefined} onClick={confirmImport}>
+                    Confirm import
+                  </Button>
+                </>
+              )}
             </div>
           </div>
         </div>
@@ -688,8 +719,7 @@ export function ImportScreen() {
                 <div className="min-w-0">
                   <p className="truncate type-label text-ink">{b.fileName}</p>
                   <p className="text-sm text-ink-3 tnum">
-                    {formatDate(b.importedAt.slice(0, 10))}: {b.accepted} accepted, {b.adjustments} refund/tip rows, {b.duplicates} duplicates skipped,{" "}
-                    {b.rejected} rejected
+                    {formatDate(b.importedAt.slice(0, 10))}: {b.accepted} accepted, {plural(b.adjustments, "refund/tip row")}, {plural(b.duplicates, "duplicate")} skipped, {b.rejected} rejected
                   </p>
                 </div>
                 <Button size="sm" onClick={() => setRemoving({ id: b.id, name: b.fileName })}>

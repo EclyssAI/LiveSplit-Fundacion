@@ -13,7 +13,10 @@ export type PillKind =
   | "fixed"
   | "error"
   | "complete"
-  | "neutral";
+  | "neutral"
+  | "closed"
+  | "partial"
+  | "paid";
 
 const styles: Record<PillKind, string> = {
   file: "bg-surface text-ink-2 border border-line-strong",
@@ -28,6 +31,11 @@ const styles: Record<PillKind, string> = {
   error: "bg-negative-soft text-negative",
   complete: "bg-kept-soft text-kept",
   neutral: "bg-sunken text-ink-2 border border-line",
+  // Money state of a closed statement (SETTLEMENT_RULES §3): consignor / ink tones, never the amber of
+  // "Needs review" / "Not final", which is about data completeness.
+  closed: "bg-surface text-consignor border border-consignor",
+  partial: "bg-consignor-soft text-consignor border border-consignor/40",
+  paid: "bg-ink text-surface",
 };
 
 const defaults: Record<PillKind, string> = {
@@ -43,6 +51,9 @@ const defaults: Record<PillKind, string> = {
   error: "Not imported",
   complete: "Complete",
   neutral: "",
+  closed: "Closed",
+  partial: "Partially paid",
+  paid: "Paid",
 };
 
 function Icon({ kind }: { kind: PillKind }) {
@@ -51,6 +62,7 @@ function Icon({ kind }: { kind: PillKind }) {
     case "file":
     case "fixed":
     case "complete":
+    case "paid":
       return (
         <svg {...common}>
           <path d="M3.5 8.5l3 3 6-7" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
@@ -78,6 +90,20 @@ function Icon({ kind }: { kind: PillKind }) {
         <span aria-hidden className="leading-none">
           ↩
         </span>
+      );
+    case "closed":
+      return (
+        <svg {...common}>
+          <rect x="3.5" y="7" width="9" height="6.5" rx="1" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M5.5 7V5.25a2.5 2.5 0 015 0V7" stroke="currentColor" strokeWidth="1.5" />
+        </svg>
+      );
+    case "partial":
+      return (
+        <svg {...common}>
+          <circle cx="8" cy="8" r="5.75" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M8 2.25a5.75 5.75 0 010 11.5z" fill="currentColor" />
+        </svg>
       );
     case "sample":
       return (

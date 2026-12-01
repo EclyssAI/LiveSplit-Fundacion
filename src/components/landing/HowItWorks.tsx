@@ -3,20 +3,24 @@ import { H2, SECTION, WRAP } from "./styles";
 
 const STEPS = [
   {
-    title: "Upload",
-    body: "Export the weekly orders report from Seller Hub and drop the CSV in. Import one weekly file at a time; rows you already imported are skipped.",
+    title: "Import",
+    body: "Download the Weekly Orders Report in Seller Hub (Financials, then Statements) and drop the CSV in. Rows you already imported are skipped.",
   },
   {
-    title: "Understand",
-    body: "Columns are matched for you. Rows that would make the numbers wrong are flagged, one by one.",
+    title: "Review",
+    body: "Items tagged [TAG] go to their consignor. Anything that would make a statement wrong, like a missing item cost, is listed with a fix.",
   },
   {
-    title: "Split",
-    body: "Tag consignor items with [TAG] in the title, or assign them. Set each split; a change starts on the date you pick and never rewrites a closed week.",
+    title: "Close",
+    body: "Close each consignor's week, or all ready ones at once. A closed statement never changes; a late refund goes on the next one.",
   },
   {
-    title: "Report",
-    body: "Close each consignor's week, share the statement as PDF or CSV, and record what you paid. See what you kept per show.",
+    title: "Share",
+    body: "Download the statement as PDF or CSV, or copy a text summary, and send it the way you already do. Nothing is emailed for you.",
+  },
+  {
+    title: "Record payment",
+    body: "Record what you paid and how. We don't move money; the statement shows what's still owed until it's paid.",
   },
 ] as const;
 
@@ -25,9 +29,9 @@ export function HowItWorks() {
     <section id="how-it-works" aria-labelledby="how-title" className={`${SECTION} border-t border-line`}>
       <div className={WRAP}>
         <h2 id="how-title" className={`${H2} max-w-[20ch]`}>
-          From CSV to statements in four steps.
+          The weekly loop, in five steps.
         </h2>
-        <ol className="mt-12 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+        <ol className="mt-12 grid gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-5" data-testid="how-loop">
           {STEPS.map((s, i) => (
             <li key={s.title} className="border-t-2 border-ink pt-4">
               <span className="type-figure-lg block text-3xl text-ink-3" aria-hidden>

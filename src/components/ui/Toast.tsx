@@ -35,7 +35,9 @@ export function ToastProvider({ children, className }: { children: ReactNode; cl
       {/* Live regions are always mounted so announcements are reliable. */}
       <div
         className={cn(
-          "pointer-events-none fixed inset-x-0 bottom-[calc(72px+env(safe-area-inset-bottom))] z-50 flex justify-center px-4 lg:bottom-6 lg:left-6 lg:right-auto lg:justify-start lg:px-0",
+          // Top, so a toast never covers the form or sticky action bar it reports on (audit V2 m5):
+          // below the 56px top bar on mobile, top-right on desktop (the nav rail is on the left).
+          "pointer-events-none fixed inset-x-0 top-[calc(64px+env(safe-area-inset-top))] z-50 flex justify-center px-4 lg:left-auto lg:right-6 lg:top-6 lg:justify-end lg:px-0",
           className,
         )}
       >

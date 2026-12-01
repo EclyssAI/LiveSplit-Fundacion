@@ -20,17 +20,27 @@ export const STATUS_WORD: Record<SettlementStatus, string> = {
 const STATUS_KIND: Record<SettlementStatus, PillKind> = {
   DRAFT: "neutral",
   NEEDS_REVIEW: "review",
-  CLOSED: "file",
-  PARTIALLY_PAID: "incomplete",
-  PAID: "complete",
+  CLOSED: "closed",
+  PARTIALLY_PAID: "partial",
+  PAID: "paid",
 };
 
-export function StatusPill({ status, className, testId }: { status: SettlementStatus; className?: string; testId?: string }) {
+export function StatusPill({ status, className, testId, label }: { status: SettlementStatus; className?: string; testId?: string; label?: string }) {
   return (
     <Pill kind={STATUS_KIND[status]} plain={status === "DRAFT"} className={className} data-testid={testId} data-status={status}>
-      {STATUS_WORD[status]}
+      {label ?? STATUS_WORD[status]}
     </Pill>
   );
+}
+
+/** Distinct items the draft still needs checked (hard + soft blockers). Count only, no money. */
+export function blockerItems(d: ConsignorStatements["draft"]): number {
+  return new Set(d.blockers.map((b) => b.lineId)).size;
+}
+
+/** "Needs review: 3 items" for a draft with blockers, otherwise the plain status word. */
+export function draftStatusLabel(d: ConsignorStatements["draft"]): string {
+  return d.status === "NEEDS_REVIEW" ? `Needs review: ${plural(blockerItems(d), "item")}` : STATUS_WORD[d.status];
 }
 
 /**
@@ -257,10 +267,12 @@ export function LoopSummary({ st, showNotFinal = true }: { st: ConsignorStatemen
       {hasDraft ? (
         <span className="inline-flex items-center gap-1.5 text-sm text-ink-2">
           Statement #{d.number}
-          <StatusPill status={d.status} testId="list-draft-status" />
+          <StatusPill status={d.status} testId="list-draft-status" label={draftStatusLabel(d)} />
         </span>
       ) : (
-        <span className="text-sm text-ink-3">{d.number > 1 ? `Nothing open since statement #${d.number - 1}` : "No sales yet"}</span>
+        <span className="text-sm text-ink-3" data-testid="list-nothing">
+          {d.number > 1 ? `Nothing to close since statement #${d.number - 1}` : "Nothing to close: no sales yet"}
+        </span>
       )}
       {showNotFinal && d.status === "NEEDS_REVIEW" ? (
         <Pill kind="incomplete" data-testid="list-not-final">

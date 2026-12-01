@@ -4,12 +4,12 @@ import { useState } from "react";
 import { ledgerToCsv, type Ledger } from "@/core";
 import { Button, ButtonLink, cn, displayMoney, MoneyValue, Pill, SplitRail, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
-import { startDemo, statementsOf, useWorkspace } from "@/lib/workspace-store";
+import { startDemo, useWorkspace } from "@/lib/workspace-store";
 import { EmptyState, PageHeader, PageSkeleton, Panel } from "./AppShell";
 import { downloadBlob } from "./download";
-import { formatDate, formatRange, plural } from "./format";
-import { BalanceValue, ownerNameFn, periodOf, ProfitStatus, ruleShort } from "./shared";
-import { awaitingPayment, LoopSummary, StatusPill } from "./statement-ui";
+import { formatDate, plural } from "./format";
+import { ownerNameFn, periodOf, ProfitStatus } from "./shared";
+import { ThisWeek } from "./ThisWeek";
 
 export function ReconciliationBadge({ ledger }: { ledger: Ledger }) {
   const r = ledger.reconciliation;
@@ -161,8 +161,6 @@ export function OverviewScreen({ demoLoading = false, demoError = null }: { demo
   const unmatched = ledger.adjustments.filter((a) => a.adjustment.kind === "refund" && !a.matchedLineId);
   const reviewIssues = ledger.issues.filter((i) => i.severity !== "info");
   const missingCostIssues = ledger.issues.filter((i) => i.code === "missing_cost").length;
-  const statements = ledger.consignors.map((c) => ({ cr: c, st: statementsOf(workspace, ledger, c.consignor.id) }));
-  const awaiting = statements.flatMap(({ st }) => awaitingPayment(st).map((s) => ({ s, name: st.consignor.name, id: st.consignor.id })));
 
   return (
     <>
@@ -182,7 +180,21 @@ export function OverviewScreen({ demoLoading = false, demoError = null }: { demo
         }
       />
 
-      <section aria-labelledby="kept-title" className="rounded-md border border-line bg-surface">
+      {ledger.consignors.length ? (
+        <ThisWeek workspace={workspace} ledger={ledger} />
+      ) : (
+        <Panel title="This week" id="this-week">
+          <p className="text-base text-ink-2">
+            No consignors yet.{" "}
+            <Link href="/app/consignors" className="type-label text-ink underline underline-offset-4">
+              Add one
+            </Link>
+            , or tag listings with [TAG] and we&rsquo;ll find them. Their weekly statements show up here.
+          </p>
+        </Panel>
+      )}
+
+      <section aria-labelledby="kept-title" className="mt-6 rounded-md border border-line bg-surface">
         <div className="flex flex-col gap-4 border-b border-line px-4 py-5 sm:flex-row sm:items-end sm:justify-between sm:px-6">
           <div>
             <h2 id="kept-title" className="text-base type-label text-ink-2">
@@ -236,86 +248,9 @@ export function OverviewScreen({ demoLoading = false, demoError = null }: { demo
         </div>
       </section>
 
-      <div className="mt-6 grid gap-6 xl:grid-cols-[1.4fr_1fr]">
-        <Panel title="By show" id="by-show">
-          <ShowBars ledger={ledger} />
-        </Panel>
-
-        <Panel
-          title="Owed to consignors"
-          id="owed"
-          actions={
-            <Link href="/app/consignors" className="text-sm type-label text-ink underline-offset-4 hover:underline">
-              All consignors
-            </Link>
-          }
-        >
-          {ledger.consignors.length === 0 ? (
-            <p className="text-base text-ink-2">
-              No consignors yet.{" "}
-              <Link href="/app/consignors" className="type-label text-ink underline underline-offset-4">
-                Add one
-              </Link>
-              , or tag listings with [TAG] and we&rsquo;ll find them.
-            </p>
-          ) : (
-            <ul className="flex flex-col">
-              {statements.map(({ cr: c, st }) => (
-                <li key={c.consignor.id} data-testid="overview-consignor" className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t border-line py-3 first:border-t-0 first:pt-0">
-                  <div className="min-w-0">
-                    <Link href={`/app/consignors/${c.consignor.id}`} className="type-label text-ink underline-offset-4 hover:underline">
-                      {c.consignor.name}
-                    </Link>
-                    <p className="text-sm text-ink-3">
-                      {ruleShort(c.consignor)}, {plural(c.itemsSold, "item")}
-                    </p>
-                    <div className="mt-1.5">
-                      <LoopSummary st={st} showNotFinal={c.linesMissingCost === 0} />
-                    </div>
-                  </div>
-                  <div className="text-right">
-                    <BalanceValue cents={c.balance} />
-                    <p className="text-sm text-ink-3">open balance</p>
-                    {c.linesMissingCost > 0 ? (
-                      <Pill kind="incomplete" className="mt-1" data-testid="overview-not-final">
-                        Not final: {c.linesMissingCost} need cost
-                      </Pill>
-                    ) : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      </div>
-
-      {ledger.consignors.length ? (
-        <Panel className="mt-6" title="Statements awaiting payment" id="awaiting" data-testid="awaiting-payment">
-          {awaiting.length === 0 ? (
-            <p className="text-base text-ink-2">Every closed statement is paid. Close this week&rsquo;s statements from each consignor&rsquo;s page.</p>
-          ) : (
-            <ul className="flex flex-col">
-              {awaiting.map(({ s, name, id }) => (
-                <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-t border-line py-3 first:border-t-0 first:pt-0">
-                  <div className="min-w-0">
-                    <Link href={`/app/consignors/${id}#history`} className="type-label text-ink underline-offset-4 hover:underline">
-                      {name}, statement #{s.number}
-                    </Link>
-                    <p className="text-sm text-ink-3 tnum">{formatRange(s.periodStart, s.periodEnd)}</p>
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <StatusPill status={s.status} />
-                    <span className="text-right">
-                      <MoneyValue cents={s.remaining} tone="consignor" />
-                      <span className="block text-sm text-ink-3">still to pay</span>
-                    </span>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Panel>
-      ) : null}
+      <Panel className="mt-6" title="By show" id="by-show">
+        <ShowBars ledger={ledger} />
+      </Panel>
 
       <Panel
         className="mt-6"
