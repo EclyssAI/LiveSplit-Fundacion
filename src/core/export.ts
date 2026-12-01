@@ -1,6 +1,7 @@
 import type { PDFFont, PDFPage } from "pdf-lib";
 import { bpsToPercentString, centsToDecimalString, formatMoney } from "./money";
-import type { ConsignorResult, Ledger, SplitBase } from "./types";
+import type { ConsignorResult, Ledger, SettlementEntry, SplitBase } from "./types";
+import type { StatementView } from "./settlement";
 
 /* ---------------- CSV ---------------- */
 
@@ -226,6 +227,175 @@ export async function statementToPdf(
   for (const l of notes) {
     text(l, left, 7.5, font, muted);
     y -= 11;
+  }
+  return doc.save();
+}
+
+/* ---------------- period statements (settlement lifecycle) ---------------- */
+
+const KIND_LABEL: Record<SettlementEntry["kind"], string> = {
+  sale: "Sale",
+  refund: "Refund",
+  refund_reversal: "Refund reversed",
+  correction: "Correction",
+};
+
+function ruleText(v: { consignorBps: number; base: SplitBase }): string {
+  return `${bpsToPercentString(v.consignorBps)} of ${BASE_LABELS[v.base].toLowerCase()}`;
+}
+
+function statusText(v: StatementView): string {
+  if (v.notFinal.length) return "NOT FINAL - needs review";
+  return v.status === "DRAFT" ? "Draft (open)" : v.status.replace("_", " ");
+}
+
+export function statementViewToCsv(v: StatementView): string {
+  const header = ["Type", "Date", "Order ID", "Ledger transaction ID", "Item", "Rule", "Split base", "Amount", "Note"];
+  const rows: (string | { n: string })[][] = [];
+  rows.push(["STATEMENT", "", "", "", `#${v.number} ${v.consignorName}`, "", "", "", statusText(v)]);
+  rows.push(["PERIOD", v.periodStart ?? "", v.periodEnd ?? "", "", "", "", "", "", v.closedAt ? `Closed ${v.closedAt.slice(0, 10)}; never recalculated` : "Open draft"]);
+  for (const reason of v.notFinal) rows.push(["NOT FINAL", "", "", "", reason, "", "", "", ""]);
+  rows.push(["OPENING BALANCE", "", "", "", "", "", "", n(v.openingBalance), ""]);
+  for (const e of v.entries) {
+    rows.push([
+      KIND_LABEL[e.kind],
+      e.date ?? "",
+      e.orderId ?? "",
+      e.transactionId ?? "",
+      e.title,
+      e.consignorBps !== null && e.base ? ruleText({ consignorBps: e.consignorBps, base: e.base }) : "",
+      e.splitBase === null ? "" : n(e.splitBase),
+      n(e.amount),
+      e.note,
+    ]);
+  }
+  rows.push(["PERIOD TOTAL", "", "", "", "", "", "", n(v.periodAmount), ""]);
+  for (const p of v.payouts) rows.push(["PAYMENT", p.date, "", "", p.note || "Payment recorded", "", "", n(-p.amount), ""]);
+  rows.push(["CLOSING BALANCE", "", "", "", v.closingBalance < 0 ? "Overpaid: deduct from next payout" : "Owed to consignor", "", "", n(v.closingBalance), ""]);
+  if (v.paidAfterClose) rows.push(["PAID AGAINST THIS STATEMENT", "", "", "", "", "", "", n(v.paidAfterClose), ""]);
+  for (const r of v.ruleVersions) rows.push(["RULE VERSION", r.effectiveFrom, "", r.id, ruleText(r), "", "", "", r.note]);
+  for (const a of v.acknowledgements) rows.push(["ACKNOWLEDGED", "", "", "", a, "", "", "", ""]);
+  return toCsv(header, rows);
+}
+
+export async function statementViewToPdf(v: StatementView, meta: { sellerName: string; generatedAt: string }): Promise<Uint8Array> {
+  const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
+  const doc = await PDFDocument.create();
+  doc.setTitle(pdfSafe(`Statement ${v.number} - ${v.consignorName}`));
+  doc.setProducer("LiveSplit prototype");
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const ink = rgb(0.07, 0.09, 0.1);
+  const muted = rgb(0.38, 0.42, 0.45);
+  const warn = rgb(0.54, 0.35, 0);
+  const left = 48;
+  const right = 564;
+  let page: PDFPage = doc.addPage([612, 792]);
+  let y = 740;
+  const ensure = (h: number) => {
+    if (y - h < 60) {
+      page = doc.addPage([612, 792]);
+      y = 740;
+    }
+  };
+  const text = (s: string, x: number, size = 9, f: PDFFont = font, color = ink) => page.drawText(pdfSafe(s), { x, y, size, font: f, color });
+  const textRight = (s: string, xr: number, size = 9, f: PDFFont = font, color = ink) => {
+    const t = pdfSafe(s);
+    page.drawText(t, { x: xr - f.widthOfTextAtSize(t, size), y, size, font: f, color });
+  };
+  const fit = (s: string, max: number, size = 8.5) => {
+    let t = pdfSafe(s);
+    const full = t;
+    while (t.length > 1 && font.widthOfTextAtSize(t, size) > max) t = t.slice(0, -2);
+    return t === full ? t : `${t}...`;
+  };
+
+  text("LiveSplit", left, 10, bold, muted);
+  textRight(`Generated ${meta.generatedAt}`, right, 8.5, font, muted);
+  y -= 26;
+  text(`Statement #${v.number} - ${v.consignorName}`, left, 18, bold);
+  y -= 18;
+  const seller = meta.sellerName.trim();
+  text(`${v.periodStart ?? "-"} to ${v.periodEnd ?? "-"}${seller ? `  -  from ${seller}` : ""}`, left, 10.5, font, muted);
+  y -= 15;
+  text(`Status: ${statusText(v)}${v.closedAt ? ` - closed ${v.closedAt.slice(0, 10)}, never recalculated` : ""}`, left, 10, bold, v.notFinal.length ? warn : ink);
+  y -= 18;
+  if (v.notFinal.length) {
+    text("NOT FINAL. These amounts depend on information that is missing:", left, 9, bold, warn);
+    y -= 12;
+    for (const r of v.notFinal.slice(0, 8)) {
+      ensure(12);
+      text(fit(`- ${r}`, 500, 8.5), left, 8.5, font, warn);
+      y -= 11;
+    }
+    if (v.notFinal.length > 8) {
+      text(`...and ${v.notFinal.length - 8} more`, left, 8.5, font, warn);
+      y -= 11;
+    }
+    y -= 6;
+  }
+  for (const r of v.ruleVersions) {
+    text(fit(`Rule from ${r.effectiveFrom}: ${ruleText(r)}${r.note ? ` (${r.note})` : ""}`, 516, 9), left, 9, font, muted);
+    y -= 12;
+  }
+  y -= 8;
+  const cols = { date: left, order: left + 56, item: left + 124, type: left + 300, base: left + 440, amount: right };
+  const head = () => {
+    text("Date", cols.date, 8, bold, muted);
+    text("Order ID", cols.order, 8, bold, muted);
+    text("Item", cols.item, 8, bold, muted);
+    text("Type", cols.type, 8, bold, muted);
+    textRight("Base", cols.base, 8, bold, muted);
+    textRight("Amount", cols.amount, 8, bold, muted);
+    y -= 6;
+    page.drawLine({ start: { x: left, y }, end: { x: right, y }, thickness: 0.5, color: muted });
+    y -= 12;
+  };
+  text("Opening balance", left, 9.5, bold);
+  textRight(formatMoney(v.openingBalance), right, 9.5, bold);
+  y -= 18;
+  head();
+  for (const e of v.entries) {
+    ensure(14);
+    text(e.date ?? "-", cols.date, 8.5);
+    text(fit(e.orderId ?? "-", 64), cols.order, 8.5);
+    text(fit(e.title, 170), cols.item, 8.5);
+    text(KIND_LABEL[e.kind], cols.type, 8.5, font, e.kind === "sale" ? ink : muted);
+    textRight(e.splitBase === null ? "-" : formatMoney(e.splitBase), cols.base, 8.5);
+    textRight(formatMoney(e.amount), cols.amount, 8.5, bold, e.amount < 0 ? rgb(0.7, 0.15, 0.12) : ink);
+    y -= 13;
+    if (e.kind !== "sale" && e.note) {
+      ensure(12);
+      text(fit(e.note, 440, 7.5), cols.item, 7.5, font, muted);
+      y -= 11;
+    }
+  }
+  ensure(60);
+  y -= 6;
+  const line = (k: string, val: number, strong = false) => {
+    ensure(14);
+    text(k, left + 300, 9.5, strong ? bold : font);
+    textRight(formatMoney(val), right, 9.5, strong ? bold : font);
+    y -= 14;
+  };
+  line("This period", v.periodAmount);
+  for (const p of v.payouts) line(`Payment ${p.date}${p.note ? ` (${fit(p.note, 80)})` : ""}`, -p.amount);
+  line(v.closingBalance < 0 ? "Overpaid (deduct from next payout)" : "Closing balance owed", v.closingBalance, true);
+  if (v.paidAfterClose) line("Paid against this statement", v.paidAfterClose);
+  for (const a of v.acknowledgements) {
+    ensure(12);
+    text(fit(`Acknowledged at close: ${a}`, 516, 8), left, 8, font, muted);
+    y -= 11;
+  }
+  y -= 14;
+  ensure(40);
+  for (const l of [
+    "Each line is tied to its Whatnot Order ID. Refunds use the split rule of the original sale. Closed statements are never",
+    "recalculated: later changes appear as linked corrections on the next statement. Not accounting, tax or legal advice.",
+    "LiveSplit does not move money. Independent tool, not affiliated with, endorsed by or sponsored by Whatnot, Inc.",
+  ]) {
+    text(l, left, 7.5, font, muted);
+    y -= 10;
   }
   return doc.save();
 }

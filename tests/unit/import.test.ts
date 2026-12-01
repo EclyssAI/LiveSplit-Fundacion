@@ -104,14 +104,14 @@ describe("synthetic fixtures (Whatnot weekly-report shape)", () => {
   it("weekly report maps the documented/reported columns and drops buyer PII", () => {
     const pv = previewImport("w46.csv", load("synthetic-whatnot-weekly-orders-2026-w46.csv"));
     const m = pv.detected.mapping;
-    expect(m.itemPrice).toBe("POST_COUPON_PRICE");
-    expect(m.sourceNet).toBe("TRANSACTION_AMOUNT");
-    expect(m.type).toBe("TRANSACTION_TYPE");
-    expect(m.sellerShipping).toBe("SHIPPING_FEE");
-    expect(m.commissionTax).toBe("TAX_ON_COMMISSION_FEE");
-    expect(m.cost).toBe("COST_OF_GOODS");
-    expect(m.show).toBe("LIVESTREAM_TITLE");
-    expect(pv.detected.ignoredHeaders).toEqual(expect.arrayContaining(["BUYER_NAME", "BUYER_STATE"]));
+    expect(m.itemPrice).toBe("Post Coupon Price");
+    expect(m.sourceNet).toBe("Transaction Amount");
+    expect(m.type).toBe("Transaction Type");
+    expect(m.sellerShipping).toBe("Shipping Fee");
+    expect(m.commissionTax).toBe("Tax on Commission");
+    expect(m.cost).toBe("Cost of Goods");
+    expect(m.show).toBe("Livestream Title");
+    expect(pv.detected.ignoredHeaders).toEqual(expect.arrayContaining(["Buyer Name", "Buyer State"]));
   });
 
   it("week 46 imports cleanly and ties out to the file's own net to the cent", () => {

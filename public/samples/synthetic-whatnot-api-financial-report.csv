@@ -1,0 +1,2 @@
+transaction_completed_at_utc,order_placed_at_utc,seller_id,transaction_type,order_id,listing_title,transaction_currency,transaction_amount,post_coupon_price,seller_shipping_charge,commission_fee,commission_tax,processing_fee,processing_fee_tax,ledger_transaction_id
+2026-11-09T23:59:00Z,2026-11-09T01:00:00Z,seller_synthetic_001,ORDER_EARNINGS,SYN-41001,Card,USD,25.12,30.00,0.00,2.40,0.00,2.48,0.00,LTX-1

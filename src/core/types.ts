@@ -10,8 +10,11 @@ export type { Bps, Cents };
 /** Canonical fields the engine understands. Source CSV headers are mapped onto these. */
 export const CANONICAL_FIELDS = [
   "orderId",
+  "transactionId",
   "type",
+  "currency",
   "date",
+  "placedDate",
   "show",
   "title",
   "sku",
@@ -62,7 +65,13 @@ export type IssueCode =
   | "refund_unmatched"
   | "refund_split_across_order"
   | "refund_on_cancelled"
-  | "fees_partial";
+  | "fees_partial"
+  | "currency_unsupported"
+  | "duplicate_transaction_id"
+  | "undated_sale"
+  | "estimated_fees_in_split"
+  | "refund_reversal_unmatched"
+  | "shipping_adjustment_not_split";
 
 export interface Issue {
   code: IssueCode;
@@ -84,8 +93,14 @@ export interface SaleLine {
   importId: string;
   sourceRow: number;
   orderId: string;
-  /** ISO date YYYY-MM-DD, or null when absent */
+  /** Ledger transaction id from the file (Whatnot LEDGER_TRANSACTION_ID), when present. */
+  transactionId?: string | null;
+  /** ISO date YYYY-MM-DD the transaction completed (Whatnot TRANSACTION_COMPLETED_AT). Decides the statement period. */
   date: string | null;
+  /** ISO date YYYY-MM-DD the order was placed (Whatnot ORDER_PLACED_AT). Decides which split rule applies. */
+  placedDate?: string | null;
+  /** ISO 4217 code; only USD rows are ever accepted into a workspace. */
+  currency?: string;
   show: string | null;
   title: string;
   sku: string | null;
@@ -131,6 +146,7 @@ export interface Adjustment {
   sourceRow: number;
   kind: AdjustmentKind;
   rawType: string | null;
+  transactionId?: string | null;
   orderId: string | null;
   date: string | null;
   show: string | null;
@@ -146,6 +162,10 @@ export interface ImportBatch {
   adjustments: number;
   duplicates: number;
   rejected: number;
+  /** rows in other currencies, kept out of every total (segregated, not summed) */
+  segregated?: { currency: string; rows: number; net: Cents | null }[];
+  /** detected export kind (docs/WHATNOT_DATA_CONTRACT.md) */
+  format?: "whatnot_weekly_orders" | "whatnot_seller_api_financial" | "whatnot_ledger" | "spreadsheet";
   /** Σ of the file's own net column over every non-duplicate row read (incl. rejected/cancelled), as written.
    *  null/undefined when the column isn't mapped or some row had no readable net → can't reconcile. */
   fileNet?: Cents | null;
@@ -166,12 +186,37 @@ export interface SplitRule {
   base: SplitBase;
 }
 
+/**
+ * One version of a consignor's split agreement. Versions are never edited or deleted: a change
+ * creates a new version. The version applied to a sale is the latest one whose effectiveFrom is
+ * on or before the sale's ORDER PLACED date (fallback: transaction completed date). Late refunds
+ * use the version of the sale they belong to. See docs/SETTLEMENT_RULES.md.
+ */
+export interface RuleVersion {
+  id: string;
+  consignorId: string;
+  consignorBps: Bps;
+  base: SplitBase;
+  /** item costs reduce the split base (true only for base "after_fees_and_costs") */
+  costsConsidered: boolean;
+  /** YYYY-MM-DD, inclusive */
+  effectiveFrom: string;
+  /** ISO datetime when this version was recorded */
+  createdAt: string;
+  note: string;
+  /** previous version this one replaced (history chain) */
+  supersedes: string | null;
+}
+
 export interface Consignor {
   id: string;
   name: string;
   /** Short tag. Lines whose title contains "[TAG]" or whose SKU starts with "TAG-" auto-assign. */
   tag: string;
+  /** Latest version's rule (convenience mirror of rules; never edited directly). */
   rule: SplitRule;
+  /** Full, append-only history of rule versions. */
+  rules: RuleVersion[];
 }
 
 export const SELF_OWNER = "self" as const;
@@ -192,6 +237,53 @@ export interface Payout {
   /** ISO date */
   date: string;
   note: string;
+  /** closed statement this payment settles (null = recorded before statements existed / unallocated) */
+  settlementId?: string | null;
+}
+
+export type SettlementStatus = "DRAFT" | "NEEDS_REVIEW" | "CLOSED" | "PARTIALLY_PAID" | "PAID";
+
+export type EntryKind = "sale" | "refund" | "refund_reversal" | "correction";
+
+/** One movement of a consignor's balance. Amount = change in what the consignor is owed. */
+export interface SettlementEntry {
+  kind: EntryKind;
+  /** YYYY-MM-DD the movement belongs to (sale: transaction completed date; refund: refund row date) */
+  date: string | null;
+  lineId: string | null;
+  orderId: string | null;
+  transactionId: string | null;
+  title: string;
+  ruleVersionId: string | null;
+  consignorBps: Bps | null;
+  base: SplitBase | null;
+  /** split base after this movement (sales/refunds), for display */
+  splitBase: Cents | null;
+  amount: Cents;
+  /** for corrections: the closed statement being corrected */
+  correctsSettlementId: string | null;
+  /** human explanation (corrections, refunds) */
+  note: string;
+}
+
+/** Immutable snapshot written when a statement is closed. Never recomputed. */
+export interface ClosedSettlement {
+  id: string;
+  consignorId: string;
+  /** 1, 2, 3… per consignor */
+  number: number;
+  periodStart: string;
+  periodEnd: string;
+  closedAt: string;
+  openingBalance: Cents;
+  entries: SettlementEntry[];
+  periodAmount: Cents;
+  /** payouts (ids + amounts) counted in this statement */
+  payouts: { id: string; amount: Cents; date: string }[];
+  closingBalance: Cents;
+  ruleVersions: RuleVersion[];
+  /** explicit acknowledgements recorded at close (e.g. estimated fees accepted) */
+  acknowledgements: string[];
 }
 
 export interface FeeModel {
@@ -217,6 +309,8 @@ export interface Workspace {
   lines: SaleLine[];
   adjustments: Adjustment[];
   consignors: Consignor[];
+  /** closed statements (append-only) */
+  settlements?: ClosedSettlement[];
   /** lineId -> owner. Absent = auto (tag match) or self. */
   ownerOverrides: Record<string, OwnerId>;
   /** lineId -> cost the seller paid for this item (COGS for own items; extra costs for consigned).
@@ -249,6 +343,8 @@ export interface LineResult {
   costSource: "manual" | "file" | null;
   splitBase: Cents | null;
   consignorShare: Cents;
+  /** rule version applied to this sale (null for own items) */
+  ruleVersionId: string | null;
   /** consignor share lost because of refund rows from a later report (late-refund clawback); 0 otherwise */
   clawback: Cents;
   sellerShare: Cents;

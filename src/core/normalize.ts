@@ -14,7 +14,15 @@ export interface NormalizeOutput {
   lines: SaleLine[];
   adjustments: Adjustment[];
   issues: Issue[];
-  stats: { totalRows: number; accepted: number; adjustments: number; duplicates: number; rejected: number; fileNet: Cents | null };
+  stats: {
+    totalRows: number;
+    accepted: number;
+    adjustments: number;
+    duplicates: number;
+    rejected: number;
+    fileNet: Cents | null;
+    segregated: { currency: string; rows: number; net: Cents | null }[];
+  };
 }
 
 const STATUS_WORDS: [RegExp, LineStatus][] = [
@@ -33,10 +41,20 @@ export function parseStatus(raw: string | null): LineStatus {
   return "unknown";
 }
 
-/** Row kind from a transaction-type cell (Whatnot weekly report: ORDER_EARNINGS, ORDER_REFUND, TIPS, SHIPPING_CHARGE). */
+/**
+ * Row kind from a transaction-type cell. Official values (docs/WHATNOT_DATA_CONTRACT.md):
+ * Weekly report "Order Earnings", "Order Refund", "Tips", "Shipping Charge"; Seller API ORDER_EARNINGS,
+ * ORDER_REFUND, ORDER_REFUND_SHIPPING_COSTS, APPEALED_ORDER_REFUND, APPEALED_ORDER_REFUND_SHIPPING_COSTS,
+ * SHIPPING_CHARGE, CARRIER_ADJUSTMENT, CARRIER_ADJUSTMENT_REFUND, TIP.
+ * Shipping-related refunds/appeals and carrier adjustments are shipping costs (seller-level, never an
+ * item refund), so they are classified before generic refunds.
+ */
 export function parseRowKind(raw: string | null): "sale" | AdjustmentKind {
   if (!raw) return "sale";
-  if (/refund/i.test(raw)) return "refund";
+  if (/shipping|carrier|label/i.test(raw) && !/earning/i.test(raw)) return "other";
+  // Refunds, refund reversals and appealed refunds all attach to their order; the sign of the
+  // amount (as written in the file) says which way the money moved.
+  if (/refund|appeal|chargeback/i.test(raw)) return "refund";
   if (/(^|[_\s-])tips?([_\s-]|$)/i.test(raw) && !/fee/i.test(raw)) return "tip";
   if (/earning|sale|^order$|purchase|sold/i.test(raw)) return "sale";
   return "other";
@@ -87,6 +105,9 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
   let duplicates = 0;
   let rejected = 0;
   const duplicateRows = new Set<number>();
+  const segregatedRows = new Set<number>();
+  const segregated = new Map<string, { rows: number; net: Cents | null }>();
+  const seenTxIds = new Map<string, number>();
 
   const cell = (row: Record<string, string>, field: CanonicalField): string | null => {
     const header = mapping[field];
@@ -119,9 +140,48 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
       return opts.magnitude ? Math.abs(v) : v;
     };
 
+    // Currency: only USD is summed. Other currencies are segregated (counted, never added).
+    const currency = (cell(row, "currency") ?? "USD").trim().toUpperCase();
+    if (currency !== "USD") {
+      const netRaw = parseMoney(cell(row, "sourceNet"));
+      const seg = segregated.get(currency) ?? { rows: 0, net: 0 };
+      seg.rows++;
+      seg.net = typeof netRaw === "number" && seg.net !== null ? seg.net + netRaw : null;
+      segregated.set(currency, seg);
+      segregatedRows.add(rowNo);
+      return;
+    }
+
     const rawType = cell(row, "type");
     const kind = parseRowKind(rawType);
     const orderId = cell(row, "orderId");
+    const transactionId = cell(row, "transactionId");
+    if (transactionId) {
+      const prev = seenTxIds.get(transactionId);
+      if (prev !== undefined) {
+        duplicates++;
+        duplicateRows.add(rowNo);
+        issues.push({
+          code: "duplicate_transaction_id",
+          severity: "warning",
+          row: rowNo,
+          message: `Row ${rowNo} repeats ledger transaction ${transactionId} from row ${prev}. Skipped so it isn't counted twice.`,
+        });
+        return;
+      }
+      seenTxIds.set(transactionId, rowNo);
+    }
+    const placedRaw = cell(row, "placedDate");
+    const placedDate = parseDate(placedRaw);
+    if (placedDate === undefined) {
+      rowIssues.push({
+        code: "invalid_date",
+        severity: "warning",
+        row: rowNo,
+        field: "placedDate",
+        message: `Row ${rowNo}: couldn't read the order date "${placedRaw}". The split rule will be chosen by the transaction date.`,
+      });
+    }
     const dateRaw = cell(row, "date");
     const date = parseDate(dateRaw);
     if (date === undefined) {
@@ -170,11 +230,13 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
         });
         return;
       }
-      // Keep the sign as written: a positive amount on a "refund" row (e.g. a refund reversal) is income.
-      let adjKind: AdjustmentKind = kind;
-      if (kind === "refund" && net !== null && net > 0) adjKind = "other";
-      else if (kind === "refund") amount = -Math.abs(amount);
-      const id = `adj_${fingerprint([adjKind, rawType, orderId, date ?? null, amount, show])}`;
+      // Keep the sign as written in the file's net column: negative = money taken back (refund),
+      // positive = money returned (refund reversed / appeal won). Without a net column, a refund is negative.
+      const adjKind: AdjustmentKind = kind;
+      if (kind === "refund" && net === null) amount = -Math.abs(amount);
+      const id = transactionId
+        ? `tx_${hashString(transactionId)}`
+        : `adj_${fingerprint([adjKind, rawType, orderId, date ?? null, amount, show])}`;
       if (existingIds.has(id) || existingIds.has(rawId)) {
         duplicates++;
         duplicateRows.add(rowNo);
@@ -182,7 +244,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
         return;
       }
       issues.push(...rowIssues);
-      adjustments.push({ id, rawId, importId, sourceRow: rowNo, kind: adjKind, rawType, orderId, date: date ?? null, show, amount });
+      adjustments.push({ id, rawId, importId, sourceRow: rowNo, kind: adjKind, rawType, transactionId, orderId, date: date ?? null, show, amount });
       return;
     }
 
@@ -231,7 +293,10 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     const title = cell(row, "title") ?? "(untitled item)";
     const sku = cell(row, "sku");
     // Fingerprint: business identity of the line + occurrence index for legit repeats in one file.
-    const id = `ln_${fingerprint([orderId, sku, title.toLowerCase(), itemPrice, date ?? null, quantity])}`;
+    // A ledger transaction id, when the file has one, is the transaction's identity (several
+    // transactions can belong to the same order). Otherwise fall back to a content fingerprint.
+    const fp = fingerprint([orderId, sku, title.toLowerCase(), itemPrice, date ?? null, quantity]);
+    const id = transactionId ? `tx_${hashString(transactionId)}` : `ln_${fp}`;
 
     if (firstSeen !== undefined) {
       rowIssues.push({ code: "identical_row_in_file", severity: "warning", row: rowNo, lineId: id, message: `Row ${rowNo} is identical to row ${firstSeen}. Kept both (one order can contain identical items) — remove one if it's an export glitch.` });
@@ -252,6 +317,9 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
       importId,
       sourceRow: rowNo,
       orderId: orderId!,
+      transactionId: transactionId ?? null,
+      placedDate: placedDate ?? null,
+      currency: "USD",
       date: date ?? null,
       show,
       title,
@@ -270,11 +338,19 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     });
   });
 
+  for (const [currency, v] of segregated) {
+    issues.push({
+      code: "currency_unsupported",
+      severity: "warning",
+      message: `${v.rows} row${v.rows === 1 ? "" : "s"} in ${currency} were set aside and not added to any total. LiveSplit only sums USD; amounts in different currencies are never mixed.`,
+    });
+  }
+
   // The file's own net, over every row we didn't skip as a duplicate (rejected and cancelled rows included).
   let fileNet: Cents | null = mapping.sourceNet ? 0 : null;
   if (fileNet !== null) {
     for (let i = 0; i < rows.length; i++) {
-      if (duplicateRows.has(i + 1)) continue;
+      if (duplicateRows.has(i + 1) || segregatedRows.has(i + 1)) continue;
       const v = parseMoney(cell(rows[i]!, "sourceNet"));
       if (typeof v !== "number") {
         fileNet = null;
@@ -288,6 +364,14 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     lines,
     adjustments,
     issues,
-    stats: { totalRows: rows.length, accepted: lines.length, adjustments: adjustments.length, duplicates, rejected, fileNet },
+    stats: {
+      totalRows: rows.length,
+      accepted: lines.length,
+      adjustments: adjustments.length,
+      duplicates,
+      rejected,
+      fileNet,
+      segregated: [...segregated.entries()].map(([currency, v]) => ({ currency, ...v })),
+    },
   };
 }

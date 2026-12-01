@@ -8,3 +8,4 @@ export * from "./workspace";
 export * from "./export";
 export { workspaceSchema } from "./schema";
 export * from "./demo";
+export * from "./settlement";

@@ -1,0 +1,4 @@
+Created date,Completed date,Transaction type,Message,Order ID,Listing ID,Amount,Status
+2026-11-09,2026-11-10,Sales,Order earnings,SYN-41001,LST-1,25.12,Completed
+2026-11-11,2026-11-11,Payout,Payout to bank,-,-,-400.00,Completed
+2026-11-12,,Sales,Order earnings,SYN-41030,LST-2,12.40,Processing

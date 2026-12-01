@@ -1,5 +1,5 @@
 "use client";
-import { createWorkspace, workspaceSchema, type Workspace } from "@/core";
+import { createWorkspace, migrateWorkspace, workspaceSchema, type Workspace } from "@/core";
 
 const KEY = "livesplit.workspace.v1";
 
@@ -13,7 +13,7 @@ export function loadWorkspace(): { workspace: Workspace; restored: boolean; disc
       localStorage.removeItem(KEY);
       return { workspace: createWorkspace(), restored: false, discarded: true };
     }
-    return { workspace: parsed.data as Workspace, restored: true, discarded: false };
+    return { workspace: migrateWorkspace(parsed.data as Workspace), restored: true, discarded: false };
   } catch {
     return { workspace: createWorkspace(), restored: false, discarded: true };
   }

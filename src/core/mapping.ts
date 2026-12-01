@@ -8,21 +8,26 @@ import { CANONICAL_FIELDS, REQUIRED_FIELDS, type CanonicalField, type ColumnMapp
  * See docs/research/whatnot-platform-facts.md for which names are documented vs assumed.
  */
 export const FIELD_ALIASES: Record<CanonicalField, string[]> = {
-  orderId: ["order id", "order_id", "order number", "order #", "order no", "order", "transaction id"],
+  orderId: ["order id", "order_id", "order number", "order #", "order no", "order"],
+  transactionId: ["ledger transaction id", "ledger_transaction_id", "transaction id", "ledger id"],
   type: ["transaction type", "transaction_type", "type", "row type", "entry type"],
-  date: ["transaction completed at utc", "order placed at utc", "date", "order date", "sale date", "sold date", "date sold", "created at", "created date", "placed at", "purchase date"],
+  currency: ["transaction currency", "currency", "currency code"],
+  date: ["transaction completed at utc", "transaction completed at", "transaction completed date", "completed at", "date", "sale date", "sold date", "date sold", "created at", "created date", "order date", "purchase date"],
+  placedDate: ["order placed at utc", "order placed at", "order placed date", "placed at", "order date"],
   show: ["livestream title", "show name", "show", "show title", "livestream name", "livestream", "stream name", "stream", "livestream id", "show id"],
   title: ["listing title", "product name", "item name", "item", "title", "product", "product title", "listing", "item title", "description"],
   sku: ["sku", "seller sku", "custom sku", "product id", "item id", "listing id"],
   quantity: ["quantity sold", "quantity", "qty", "units"],
-  itemPrice: ["post coupon price", "sold price", "sale price", "item price", "price", "winning bid", "subtotal", "item subtotal", "original item price", "amount", "gross sales"],
+  // NOTE: no bare "amount" alias — a Ledger "Amount" is already NET and must never be read as a sale price
+  // (fees would be subtracted twice). See docs/WHATNOT_DATA_CONTRACT.md.
+  itemPrice: ["post coupon price", "sold price", "sale price", "item price", "price", "winning bid", "subtotal", "item subtotal", "original item price", "gross sales"],
   shipping: ["buyer shipping", "shipping paid by buyer", "shipping charged", "shipping price", "shipping"],
   tax: ["sales tax", "tax", "taxes", "tax collected", "sales tax collected"],
-  sellerShipping: ["shipping fee", "seller shipping", "shipping cost", "label cost", "shipping label", "seller paid shipping"],
+  sellerShipping: ["shipping fee", "seller shipping charge", "seller shipping", "shipping cost", "label cost", "shipping label", "seller paid shipping"],
   commissionFee: ["commission fee", "commission", "whatnot fee", "seller fee", "platform fee", "marketplace fee", "selling fee"],
   processingFee: ["payment processing fee", "processing fee", "payment fee", "payment processing"],
-  commissionTax: ["tax on commission fee", "tax on commission"],
-  processingTax: ["tax on payment processing fee", "tax on processing fee"],
+  commissionTax: ["tax on commission fee", "tax on commission", "commission tax"],
+  processingTax: ["tax on payment processing fee", "tax on processing fee", "processing fee tax"],
   otherFees: ["other fees", "boost fee", "promotion fee", "show boost"],
   totalFees: ["total fees", "fees", "fee total", "total fee"],
   refund: ["refund amount", "refund", "refunds", "refunded amount", "amount refunded"],
@@ -42,6 +47,7 @@ export interface MappingResult {
   missingRequired: CanonicalField[];
   /** 0..1, share of canonical "core" fields detected */
   confidence: number;
+  format: FileFormat;
 }
 
 const CORE_FOR_CONFIDENCE: CanonicalField[] = ["orderId", "itemPrice", "date", "title", "show", "totalFees"];
@@ -69,7 +75,58 @@ export function detectMapping(headers: readonly string[]): MappingResult {
   const missingRequired = REQUIRED_FIELDS.filter((f) => !mapping[f]);
   const feeLike = mapping.totalFees || mapping.commissionFee || mapping.processingFee;
   const hits = CORE_FOR_CONFIDENCE.filter((f) => (f === "totalFees" ? feeLike : mapping[f])).length;
-  return { mapping, ignoredHeaders, missingRequired, confidence: hits / CORE_FOR_CONFIDENCE.length };
+  return { mapping, ignoredHeaders, missingRequired, confidence: hits / CORE_FOR_CONFIDENCE.length, format: detectFormat(headers) };
+}
+
+export type FileFormatKind = "whatnot_weekly_orders" | "whatnot_seller_api_financial" | "whatnot_ledger" | "spreadsheet";
+
+export interface FileFormat {
+  kind: FileFormatKind;
+  supported: boolean;
+  label: string;
+  /** shown to the user when the format is rejected or limited */
+  note: string;
+}
+
+/**
+ * Which export is this? Decided from header names only (docs/WHATNOT_DATA_CONTRACT.md).
+ * - Weekly Orders Report: PRIMARY source (per-order fees + signed net + ledger transaction id).
+ * - Seller API financial report: different fee column names; future support, rejected for now.
+ * - Ledger / Transactions export: NET amounts only, no fee breakdown → rejected (would invite double-counting).
+ * - Anything else: a seller's own spreadsheet, supported as a secondary path with labelled estimates.
+ * Documentation compatibility ≠ validated against real files.
+ */
+export function detectFormat(headers: readonly string[]): FileFormat {
+  const k = new Set(headers.map(normaliseHeader));
+  const has = (...names: string[]) => names.every((n) => k.has(n));
+  const any = (...names: string[]) => names.some((n) => k.has(n));
+  const apiOnly = any("sellershippingcharge", "commissiontax", "processingfeetax");
+  const weeklyOnly = any("shippingfee", "taxoncommission", "taxoncommissionfee", "reportstartdate", "weeknumber");
+  if (has("transactiontype", "transactionamount", "postcouponprice") && apiOnly && !weeklyOnly) {
+    return {
+      kind: "whatnot_seller_api_financial",
+      supported: false,
+      label: "Whatnot Seller API financial report",
+      note: "This looks like a Seller API financial report. Its fee columns are named differently and it isn't supported yet. Download the Weekly Orders Report from Seller Hub → Financials → Statements instead.",
+    };
+  }
+  if (has("transactiontype", "transactionamount") && any("postcouponprice", "commissionfee", "ledgertransactionid")) {
+    return { kind: "whatnot_weekly_orders", supported: true, label: "Whatnot Weekly Orders Report", note: "" };
+  }
+  if (has("amount") && any("createddate", "created", "completeddate") && !any("postcouponprice", "transactionamount", "soldprice", "saleprice", "price")) {
+    return {
+      kind: "whatnot_ledger",
+      supported: false,
+      label: "Whatnot Ledger / Transactions export",
+      note: "This looks like a Ledger export. It only has net amounts (no per-order fees or prices), so consignor splits can't be calculated from it. Download the Weekly Orders Report from Seller Hub → Financials → Statements instead.",
+    };
+  }
+  return {
+    kind: "spreadsheet",
+    supported: true,
+    label: "Spreadsheet CSV",
+    note: "Not a Whatnot report we recognise. Columns are matched by name; fees missing from the file are estimated and labelled.",
+  };
 }
 
 /** Validate a user-edited mapping: headers must exist and not be reused. */
@@ -91,8 +148,11 @@ export function validateMapping(mapping: ColumnMapping, headers: readonly string
 
 export const FIELD_LABELS: Record<CanonicalField, string> = {
   orderId: "Order ID",
+  transactionId: "Ledger transaction ID",
   type: "Transaction type",
-  date: "Date",
+  currency: "Currency",
+  date: "Transaction date",
+  placedDate: "Order placed date",
   show: "Show",
   title: "Item name",
   sku: "SKU / Item ID",

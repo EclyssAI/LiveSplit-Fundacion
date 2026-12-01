@@ -1,0 +1,442 @@
+/**
+ * Settlement lifecycle (docs/SETTLEMENT_RULES.md).
+ *
+ * A consignor's balance is a list of dated ENTRIES:
+ *   sale            share of a sale (rule version of the sale), dated by its transaction-completed date
+ *   refund          change in share caused by a refund row, dated by the refund row (same rule as the sale)
+ *   refund_reversal change caused by a reversed / appealed refund (positive), dated by its row
+ *   correction      difference between a CLOSED statement's snapshot and what its period recomputes to now,
+ *                   posted in the next statement and linked to the closed one
+ * minus PAYOUTS. A statement covers a period; closing it freezes an immutable snapshot that is never
+ * recomputed. Payments are recorded against closed statements. No money is moved.
+ */
+import { consignorShareAt, ruleVersionFor } from "./engine";
+import type { Cents } from "./money";
+import {
+  type ClosedSettlement,
+  type Consignor,
+  type Ledger,
+  type LineResult,
+  type Payout,
+  type RuleVersion,
+  type SettlementEntry,
+  type SettlementStatus,
+  type SplitRule,
+  type Workspace,
+} from "./types";
+
+export type BlockerCode = "missing_cost" | "estimated_fees" | "undated" | "unknown_status";
+
+export interface StatementBlocker {
+  code: BlockerCode;
+  lineId: string;
+  orderId: string;
+  title: string;
+  message: string;
+  /** only estimated fees can be accepted explicitly at close; everything else must be fixed */
+  acknowledgeable: boolean;
+}
+
+export interface DraftStatement {
+  consignorId: string;
+  /** number this statement will get when closed */
+  number: number;
+  periodStart: string | null;
+  periodEnd: string | null;
+  openingBalance: Cents;
+  entries: SettlementEntry[];
+  periodAmount: Cents;
+  /** payments recorded since the last close (not yet in any closed statement) */
+  payouts: Payout[];
+  closingBalance: Cents;
+  status: Extract<SettlementStatus, "DRAFT" | "NEEDS_REVIEW">;
+  blockers: StatementBlocker[];
+  /** entries dated after periodEnd that stay for the next statement */
+  laterEntries: number;
+  /** suggested period ends: Sundays (Whatnot weekly report weeks are Monday–Sunday UTC) + last entry date */
+  suggestedEnds: string[];
+}
+
+export interface ClosedStatementView extends ClosedSettlement {
+  status: Extract<SettlementStatus, "CLOSED" | "PARTIALLY_PAID" | "PAID">;
+  /** payments recorded against this statement */
+  paid: Cents;
+  /** amount still due on this statement (closingBalance − paid, never < 0) */
+  remaining: Cents;
+  /** recomputed now − snapshot − corrections already closed; becomes a correction in the draft when ≠ 0 */
+  pendingCorrection: Cents;
+}
+
+export interface ConsignorStatements {
+  consignor: Consignor;
+  closed: ClosedStatementView[];
+  draft: DraftStatement;
+}
+
+export class StatementBlockedError extends Error {
+  constructor(public blockers: StatementBlocker[]) {
+    super(`This statement can't be closed yet: ${blockers.length} item${blockers.length === 1 ? "" : "s"} need attention.`);
+  }
+}
+
+/* ---------------- entries ---------------- */
+
+function ruleOf(v: RuleVersion): SplitRule {
+  return { consignorBps: v.consignorBps, base: v.base };
+}
+
+/** All current (recomputed) entries for a consignor, before any period logic. */
+export function consignorEntries(ledger: Ledger, consignor: Consignor): SettlementEntry[] {
+  const out: SettlementEntry[] = [];
+  const refundsByLine = new Map<string, typeof ledger.adjustments>();
+  for (const a of ledger.adjustments) {
+    if (a.adjustment.kind !== "refund" || !a.matchedLineId) continue;
+    const arr = refundsByLine.get(a.matchedLineId) ?? [];
+    arr.push(a);
+    refundsByLine.set(a.matchedLineId, arr);
+  }
+  for (const r of ledger.lines) {
+    if (r.owner !== consignor.id || r.excluded) continue;
+    const version = ruleVersionFor(consignor, r.line);
+    const rule = ruleOf(version);
+    const inputs = {
+      gross: r.gross,
+      rowRefund: r.refund - r.refundFromAdjustments,
+      feesTotal: r.fees.total,
+      shippingCost: r.shippingCost,
+      cost: r.cost,
+    };
+    const base0 = consignorShareAt(inputs, rule, 0);
+    const common = {
+      lineId: r.line.id,
+      orderId: r.line.orderId,
+      title: r.line.title,
+      ruleVersionId: version.id,
+      consignorBps: version.consignorBps,
+      base: version.base,
+      correctsSettlementId: null,
+    };
+    out.push({
+      ...common,
+      kind: "sale",
+      date: r.line.date ?? r.line.placedDate ?? null,
+      transactionId: r.line.transactionId ?? null,
+      splitBase: base0.base,
+      amount: base0.share,
+      note: "",
+    });
+    const refunds = [...(refundsByLine.get(r.line.id) ?? [])].sort(
+      (a, b) => (a.adjustment.date ?? "").localeCompare(b.adjustment.date ?? "") || a.adjustment.sourceRow - b.adjustment.sourceRow,
+    );
+    let cumulative = 0;
+    let prevShare = base0.share;
+    for (const a of refunds) {
+      cumulative += -a.adjustment.amount;
+      const now = consignorShareAt(inputs, rule, cumulative);
+      const delta = now.share - prevShare;
+      prevShare = now.share;
+      out.push({
+        ...common,
+        kind: a.adjustment.amount < 0 ? "refund" : "refund_reversal",
+        date: a.adjustment.date ?? r.line.date ?? null,
+        transactionId: a.adjustment.transactionId ?? null,
+        splitBase: now.base,
+        amount: delta,
+        note:
+          a.adjustment.amount < 0
+            ? `Refund on order ${r.line.orderId} (${a.adjustment.rawType ?? "refund"}), using the rule of the original sale.`
+            : `Refund reversed on order ${r.line.orderId} (${a.adjustment.rawType ?? "reversal"}).`,
+      });
+    }
+  }
+  return out;
+}
+
+/* ---------------- periods ---------------- */
+
+export function addDays(day: string, n: number): string {
+  const d = new Date(`${day}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+}
+
+/** Sunday on or after the given day (Whatnot weekly report weeks run Monday–Sunday UTC). */
+export function weekEnd(day: string): string {
+  const dow = new Date(`${day}T00:00:00Z`).getUTCDay(); // 0 = Sunday
+  return addDays(day, (7 - dow) % 7);
+}
+
+function closedFor(ws: Workspace, consignorId: string): ClosedSettlement[] {
+  return (ws.settlements ?? []).filter((s) => s.consignorId === consignorId).sort((a, b) => a.number - b.number);
+}
+
+/** Last closed period end for a consignor, or null. Rule changes must start after it. */
+export function lastClosedEnd(ws: Workspace, consignorId: string): string | null {
+  const c = closedFor(ws, consignorId);
+  return c.length ? c[c.length - 1]!.periodEnd : null;
+}
+
+/** Closed statement whose coverage contains the date (statement #1 covers everything up to its end). */
+function coveringIndex(closed: ClosedSettlement[], day: string): number {
+  for (let i = 0; i < closed.length; i++) if (day <= closed[i]!.periodEnd) return i;
+  return -1;
+}
+
+function sum(entries: readonly SettlementEntry[]): Cents {
+  return entries.reduce((a, e) => a + e.amount, 0);
+}
+
+function blockersFor(ledger: Ledger, consignor: Consignor, lineIds: Set<string>): StatementBlocker[] {
+  const out: StatementBlocker[] = [];
+  const byId = new Map<string, LineResult>(ledger.lines.map((r) => [r.line.id, r]));
+  for (const id of lineIds) {
+    const r = byId.get(id);
+    if (!r) continue;
+    const v = ruleVersionFor(consignor, r.line);
+    const base = { lineId: id, orderId: r.line.orderId, title: r.line.title };
+    if (v.base === "after_fees_and_costs" && r.cost === null) {
+      out.push({
+        ...base,
+        code: "missing_cost",
+        acknowledgeable: false,
+        message: `"${r.line.title}" has no cost yet (unknown is not $0). Enter its cost — or set it to $0 if it really cost nothing.`,
+      });
+    }
+    if (r.feeSource === "estimated" && v.base !== "gross") {
+      out.push({
+        ...base,
+        code: "estimated_fees",
+        acknowledgeable: true,
+        message: `Fees for "${r.line.title}" are estimated (not in the file) and this split depends on fees.`,
+      });
+    }
+    if (!r.line.date && !r.line.placedDate) {
+      out.push({ ...base, code: "undated", acknowledgeable: false, message: `"${r.line.title}" has no date, so it can't be placed in a statement period.` });
+    }
+    if (r.line.status === "unknown") {
+      out.push({ ...base, code: "unknown_status", acknowledgeable: false, message: `"${r.line.title}" has a status we don't recognise (${r.line.rawStatus ?? "blank"}). Check it before paying.` });
+    }
+  }
+  return out;
+}
+
+/**
+ * Statements of one consignor: immutable closed ones (with payment status) and the current draft
+ * covering everything after the last close up to `periodEnd` (default: latest entry).
+ */
+export function statementsFor(ws: Workspace, ledger: Ledger, consignorId: string, periodEnd?: string | null): ConsignorStatements {
+  const consignor = ws.consignors.find((c) => c.id === consignorId);
+  if (!consignor) throw new Error("Unknown consignor.");
+  const closed = closedFor(ws, consignorId);
+  const entries = consignorEntries(ledger, consignor);
+
+  // Corrections: what each closed period recomputes to now vs. its snapshot (+ corrections already closed).
+  const correctionsClosed = new Map<string, Cents>();
+  for (const s of closed) for (const e of s.entries) if (e.kind === "correction" && e.correctsSettlementId) {
+    correctionsClosed.set(e.correctsSettlementId, (correctionsClosed.get(e.correctsSettlementId) ?? 0) + e.amount);
+  }
+  const currentByClosed = closed.map(() => [] as SettlementEntry[]);
+  const open: SettlementEntry[] = [];
+  for (const e of entries) {
+    const i = e.date ? coveringIndex(closed, e.date) : -1;
+    if (i >= 0) currentByClosed[i]!.push(e);
+    else open.push(e);
+  }
+  const corrections: SettlementEntry[] = [];
+  const pending = new Map<string, Cents>();
+  closed.forEach((s, i) => {
+    const snapshotOwn = sum(s.entries.filter((e) => e.kind !== "correction"));
+    const diff = sum(currentByClosed[i]!) - snapshotOwn - (correctionsClosed.get(s.id) ?? 0);
+    pending.set(s.id, diff);
+    if (diff !== 0) {
+      // Explain which orders changed (compare per line).
+      const before = new Map<string, Cents>();
+      for (const e of s.entries) if (e.lineId && e.kind !== "correction") before.set(e.lineId, (before.get(e.lineId) ?? 0) + e.amount);
+      const after = new Map<string, { amount: Cents; orderId: string | null }>();
+      for (const e of currentByClosed[i]!) if (e.lineId) {
+        const x = after.get(e.lineId) ?? { amount: 0, orderId: e.orderId };
+        x.amount += e.amount;
+        after.set(e.lineId, x);
+      }
+      const changed = new Set<string>();
+      for (const [id, x] of after) if ((before.get(id) ?? 0) !== x.amount) changed.add(x.orderId ?? id);
+      for (const [id] of before) if (!after.has(id)) changed.add(s.entries.find((e) => e.lineId === id)?.orderId ?? id);
+      const list = [...changed].slice(0, 4).join(", ");
+      corrections.push({
+        kind: "correction",
+        date: null,
+        lineId: null,
+        orderId: null,
+        transactionId: null,
+        title: `Correction to statement #${s.number} (${s.periodStart} – ${s.periodEnd})`,
+        ruleVersionId: null,
+        consignorBps: null,
+        base: null,
+        splitBase: null,
+        amount: diff,
+        correctsSettlementId: s.id,
+        note: `Statement #${s.number} was closed and isn't changed. Data for its period changed afterwards${list ? ` (orders ${list}${changed.size > 4 ? "…" : ""})` : ""}, so the difference is posted here.`,
+      });
+    }
+  });
+
+  const last = closed[closed.length - 1];
+  const dated = open.filter((e) => e.date).map((e) => e.date!).sort();
+  const periodStart = last ? addDays(last.periodEnd, 1) : (dated[0] ?? null);
+  const latest = dated[dated.length - 1] ?? null;
+  const end = periodEnd && latest && periodEnd < latest ? periodEnd : latest;
+  const inPeriod = open.filter((e) => !e.date || !end || e.date <= end);
+  const laterEntries = open.length - inPeriod.length;
+  const draftEntries = [...corrections, ...inPeriod].sort(
+    (a, b) => (a.date ?? "").localeCompare(b.date ?? "") || (a.orderId ?? "").localeCompare(b.orderId ?? ""),
+  );
+
+  const inClosed = new Set<string>();
+  for (const s of closed) for (const p of s.payouts) inClosed.add(p.id);
+  const payouts = ws.payouts.filter((p) => p.consignorId === consignorId && !inClosed.has(p.id)).sort((a, b) => a.date.localeCompare(b.date));
+
+  const lineIds = new Set<string>();
+  for (const e of inPeriod) if (e.lineId) lineIds.add(e.lineId);
+  for (let i = 0; i < closed.length; i++) if ((pending.get(closed[i]!.id) ?? 0) !== 0) for (const e of currentByClosed[i]!) if (e.lineId) lineIds.add(e.lineId);
+  const blockers = blockersFor(ledger, consignor, lineIds);
+
+  const openingBalance = last?.closingBalance ?? 0;
+  const periodAmount = sum(draftEntries);
+  const paidNow = payouts.reduce((a, p) => a + p.amount, 0);
+  const suggested = new Set<string>();
+  if (periodStart && latest) {
+    for (let d = weekEnd(periodStart); d < latest; d = addDays(d, 7)) suggested.add(d);
+    suggested.add(latest);
+  }
+
+  const paidAgainst = (id: string) => ws.payouts.filter((p) => p.settlementId === id).reduce((a, p) => a + p.amount, 0);
+  const closedViews: ClosedStatementView[] = closed.map((s) => {
+    const paid = paidAgainst(s.id);
+    const due = s.closingBalance;
+    const status: ClosedStatementView["status"] = due <= 0 || paid >= due ? "PAID" : paid > 0 ? "PARTIALLY_PAID" : "CLOSED";
+    return { ...s, status, paid, remaining: Math.max(0, due - paid), pendingCorrection: pending.get(s.id) ?? 0 };
+  });
+
+  return {
+    consignor,
+    closed: closedViews,
+    draft: {
+      consignorId,
+      number: closed.length + 1,
+      periodStart,
+      periodEnd: end,
+      openingBalance,
+      entries: draftEntries,
+      periodAmount,
+      payouts,
+      closingBalance: openingBalance + periodAmount - paidNow,
+      status: blockers.length ? "NEEDS_REVIEW" : "DRAFT",
+      blockers,
+      laterEntries,
+      suggestedEnds: [...suggested],
+    },
+  };
+}
+
+/**
+ * Close the draft statement through `periodEnd`. Refuses while blockers exist (estimated fees may be
+ * accepted explicitly via `acknowledgeEstimatedFees`, which is recorded on the statement).
+ */
+export function closeStatement(
+  ws: Workspace,
+  ledger: Ledger,
+  consignorId: string,
+  periodEnd: string,
+  opts: { now?: string; acknowledgeEstimatedFees?: boolean; id?: string } = {},
+): Workspace {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)) throw new Error("Period end must be YYYY-MM-DD.");
+  const { draft, consignor } = statementsFor(ws, ledger, consignorId, periodEnd);
+  if (draft.periodStart && periodEnd < draft.periodStart) throw new Error(`The statement can't end before it starts (${draft.periodStart}).`);
+  if (!draft.entries.length && !draft.payouts.length) throw new Error("There is nothing to close in this period.");
+  const hard = draft.blockers.filter((b) => !b.acknowledgeable);
+  const soft = draft.blockers.filter((b) => b.acknowledgeable);
+  if (hard.length || (soft.length && !opts.acknowledgeEstimatedFees)) throw new StatementBlockedError(hard.length ? hard : soft);
+  const used = new Set(draft.entries.map((e) => e.ruleVersionId).filter((x): x is string => !!x));
+  const snapshot: ClosedSettlement = {
+    id: opts.id ?? `stm_${consignorId.slice(-6)}_${draft.number}_${Date.now().toString(36)}`,
+    consignorId,
+    number: draft.number,
+    periodStart: draft.periodStart ?? periodEnd,
+    periodEnd,
+    closedAt: opts.now ?? new Date().toISOString(),
+    openingBalance: draft.openingBalance,
+    entries: draft.entries.map((e) => ({ ...e })),
+    periodAmount: draft.periodAmount,
+    payouts: draft.payouts.map((p) => ({ id: p.id, amount: p.amount, date: p.date })),
+    closingBalance: draft.closingBalance,
+    ruleVersions: consignor.rules.filter((v) => used.has(v.id)).map((v) => ({ ...v })),
+    acknowledgements: soft.length ? [`Estimated fees accepted for ${soft.length} item${soft.length === 1 ? "" : "s"} at close.`] : [],
+  };
+  return { ...ws, settlements: [...(ws.settlements ?? []), snapshot] };
+}
+
+/* ---------------- one shape for exports and UI ---------------- */
+
+export interface StatementView {
+  consignorName: string;
+  number: number;
+  status: SettlementStatus;
+  periodStart: string | null;
+  periodEnd: string | null;
+  closedAt: string | null;
+  openingBalance: Cents;
+  entries: SettlementEntry[];
+  periodAmount: Cents;
+  payouts: { id: string; amount: Cents; date: string; note: string }[];
+  closingBalance: Cents;
+  /** payments recorded against a closed statement after it was closed */
+  paidAfterClose: Cents;
+  ruleVersions: RuleVersion[];
+  acknowledgements: string[];
+  /** reasons the amounts are not final (draft blockers); empty for closed statements */
+  notFinal: string[];
+}
+
+export function draftView(st: ConsignorStatements): StatementView {
+  const d = st.draft;
+  const used = new Set(d.entries.map((e) => e.ruleVersionId));
+  return {
+    consignorName: st.consignor.name,
+    number: d.number,
+    status: d.status,
+    periodStart: d.periodStart,
+    periodEnd: d.periodEnd,
+    closedAt: null,
+    openingBalance: d.openingBalance,
+    entries: d.entries,
+    periodAmount: d.periodAmount,
+    payouts: d.payouts.map((p) => ({ id: p.id, amount: p.amount, date: p.date, note: p.note })),
+    closingBalance: d.closingBalance,
+    paidAfterClose: 0,
+    ruleVersions: st.consignor.rules.filter((v) => used.has(v.id)),
+    acknowledgements: [],
+    notFinal: d.blockers.map((b) => b.message),
+  };
+}
+
+export function closedView(st: ConsignorStatements, number: number): StatementView {
+  const c = st.closed.find((s) => s.number === number);
+  if (!c) throw new Error("Unknown statement.");
+  return {
+    consignorName: st.consignor.name,
+    number: c.number,
+    status: c.status,
+    periodStart: c.periodStart,
+    periodEnd: c.periodEnd,
+    closedAt: c.closedAt,
+    openingBalance: c.openingBalance,
+    entries: c.entries,
+    periodAmount: c.periodAmount,
+    payouts: c.payouts.map((p) => ({ ...p, note: "" })),
+    closingBalance: c.closingBalance,
+    paidAfterClose: c.paid,
+    ruleVersions: c.ruleVersions,
+    acknowledgements: c.acknowledgements,
+    notFinal: [],
+  };
+}

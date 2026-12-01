@@ -6,6 +6,8 @@ import { parseCsvText, type ParsedCsv } from "./csv";
 import { detectMapping, validateMapping, type MappingResult } from "./mapping";
 import { isCents, type Cents } from "./money";
 import { normalizeRows } from "./normalize";
+import { computeLedger } from "./engine";
+import { addDays, closeStatement, lastClosedEnd } from "./settlement";
 import {
   SELF_OWNER,
   type ColumnMapping,
@@ -16,6 +18,7 @@ import {
   type Issue,
   type OwnerId,
   type Payout,
+  type RuleVersion,
   type SplitRule,
   type Workspace,
 } from "./types";
@@ -40,6 +43,7 @@ export function createWorkspace(): Workspace {
     imports: [],
     lines: [],
     adjustments: [],
+    settlements: [],
     consignors: [],
     ownerOverrides: {},
     costs: {},
@@ -79,6 +83,8 @@ export interface ImportOutcome {
 
 /** Step 2: commit with a (possibly user-edited) mapping. Duplicates already in the workspace are skipped. */
 export function commitImport(ws: Workspace, preview: ImportPreview, mapping: ColumnMapping): ImportOutcome {
+  const format = preview.detected.format;
+  if (!format.supported) throw new MappingError([format.note]);
   const problems = validateMapping(mapping, preview.parsed.headers);
   if (problems.length) throw new MappingError(problems);
   const importId = newId("imp");
@@ -101,6 +107,8 @@ export function commitImport(ws: Workspace, preview: ImportPreview, mapping: Col
     duplicates: out.stats.duplicates,
     rejected: out.stats.rejected,
     fileNet: out.stats.fileNet,
+    segregated: out.stats.segregated,
+    format: format.kind,
     mapping,
   };
   return {
@@ -123,6 +131,10 @@ export class MappingError extends Error {
 
 export function removeImport(ws: Workspace, importId: string): Workspace {
   const removed = new Set(ws.lines.filter((l) => l.importId === importId).map((l) => l.id));
+  const locked = (ws.settlements ?? []).find((s) => s.entries.some((e) => e.lineId && removed.has(e.lineId)));
+  if (locked) {
+    throw new Error(`Rows from this file are part of closed statement #${locked.number}, so the file can't be removed. Closed statements never change.`);
+  }
   return {
     ...ws,
     imports: ws.imports.filter((i) => i.id !== importId),
@@ -143,25 +155,86 @@ export function normaliseTag(tag: string): string {
   return tag.trim().toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 8);
 }
 
-export function addConsignor(ws: Workspace, input: { name: string; tag: string; rule: SplitRule }): Workspace {
+const FIRST_DAY = "2000-01-01";
+
+function makeVersion(consignorId: string, rule: SplitRule, effectiveFrom: string, note: string, supersedes: string | null, now?: string): RuleVersion {
+  return {
+    id: newId("rv"),
+    consignorId,
+    consignorBps: rule.consignorBps,
+    base: rule.base,
+    costsConsidered: rule.base === "after_fees_and_costs",
+    effectiveFrom,
+    createdAt: now ?? new Date().toISOString(),
+    note: note.slice(0, 140),
+    supersedes,
+  };
+}
+
+/** Latest version by effective date (then creation) — mirrored into Consignor.rule for display. */
+function latestRule(versions: readonly RuleVersion[]): SplitRule {
+  const v = [...versions].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+  return { consignorBps: v.consignorBps, base: v.base };
+}
+
+export function addConsignor(
+  ws: Workspace,
+  input: { name: string; tag: string; rule: SplitRule; effectiveFrom?: string; now?: string },
+): Workspace {
   const name = input.name.trim().slice(0, 80);
   if (!name) throw new Error("Consignor name is required.");
   assertRule(input.rule);
   const tag = normaliseTag(input.tag);
   if (tag && ws.consignors.some((c) => c.tag === tag)) throw new Error(`Tag ${tag} is already used.`);
-  const c: Consignor = { id: newId("csg"), name, tag, rule: { ...input.rule } };
+  const id = newId("csg");
+  const v1 = makeVersion(id, input.rule, input.effectiveFrom ?? FIRST_DAY, "Initial agreement", null, input.now);
+  const c: Consignor = { id, name, tag, rule: { ...input.rule }, rules: [v1] };
   return { ...ws, consignors: [...ws.consignors, c] };
 }
 
+/**
+ * Change a consignor's split by ADDING a rule version (versions are never edited). The new version
+ * can't start inside a closed statement period: paid/closed results never change silently.
+ * Default start: the day after the last closed statement (or the beginning when nothing is closed).
+ */
+export function changeRule(
+  ws: Workspace,
+  consignorId: string,
+  input: { rule: SplitRule; effectiveFrom?: string; note?: string; now?: string },
+): Workspace {
+  assertRule(input.rule);
+  const c = ws.consignors.find((x) => x.id === consignorId);
+  if (!c) throw new Error("Unknown consignor.");
+  const closedEnd = lastClosedEnd(ws, consignorId);
+  const earliest = closedEnd ? addDays(closedEnd, 1) : FIRST_DAY;
+  const effectiveFrom = input.effectiveFrom ?? earliest;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(effectiveFrom)) throw new Error("Start date must be YYYY-MM-DD.");
+  if (effectiveFrom < earliest) {
+    throw new Error(
+      `Statements through ${closedEnd} are closed, so a new split can start on ${earliest} at the earliest. Closed statements never change.`,
+    );
+  }
+  const versions = c.rules.length ? c.rules : migrateConsignor(c).rules;
+  const prev = [...versions].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt)).at(-1)!;
+  if (prev.consignorBps === input.rule.consignorBps && prev.base === input.rule.base && prev.effectiveFrom === effectiveFrom) return ws;
+  const v = makeVersion(consignorId, input.rule, effectiveFrom, input.note ?? "", prev.id, input.now);
+  const rules = [...versions, v];
+  return {
+    ...ws,
+    consignors: ws.consignors.map((x) => (x.id === consignorId ? { ...x, rules, rule: latestRule(rules) } : x)),
+  };
+}
+
+/** Name/tag edits. A `rule` patch is routed to changeRule (new version, default start date). */
 export function updateConsignor(
   ws: Workspace,
   id: string,
-  patch: Partial<Pick<Consignor, "name" | "tag" | "rule">>,
+  patch: Partial<Pick<Consignor, "name" | "tag" | "rule">> & { effectiveFrom?: string; note?: string },
 ): Workspace {
   if (patch.rule) assertRule(patch.rule);
   const tag = patch.tag !== undefined ? normaliseTag(patch.tag) : undefined;
   if (tag && ws.consignors.some((c) => c.id !== id && c.tag === tag)) throw new Error(`Tag ${tag} is already used.`);
-  return {
+  let next: Workspace = {
     ...ws,
     consignors: ws.consignors.map((c) =>
       c.id === id
@@ -169,14 +242,18 @@ export function updateConsignor(
             ...c,
             ...(patch.name !== undefined ? { name: patch.name.trim().slice(0, 80) || c.name } : {}),
             ...(tag !== undefined ? { tag } : {}),
-            ...(patch.rule ? { rule: { ...patch.rule } } : {}),
           }
         : c,
     ),
   };
+  if (patch.rule) next = changeRule(next, id, { rule: patch.rule, effectiveFrom: patch.effectiveFrom, note: patch.note });
+  return next;
 }
 
 export function removeConsignor(ws: Workspace, id: string): Workspace {
+  if ((ws.settlements ?? []).some((s) => s.consignorId === id)) {
+    throw new Error("This consignor has closed statements, so they can't be deleted (their history must be kept).");
+  }
   return {
     ...ws,
     consignors: ws.consignors.filter((c) => c.id !== id),
@@ -218,15 +295,63 @@ export function removeExpense(ws: Workspace, id: string): Workspace {
   return { ...ws, expenses: ws.expenses.filter((e) => e.id !== id) };
 }
 
-export function recordPayout(ws: Workspace, input: Omit<Payout, "id">): Workspace {
+/**
+ * Record a payment the seller made OUTSIDE LiveSplit (we never move money). When `settlementId` is
+ * given it must be a closed statement of the same consignor; the statement then shows PARTIALLY_PAID/PAID.
+ */
+export function recordPayout(ws: Workspace, input: Omit<Payout, "id"> & { id?: string }): Workspace {
   if (!ws.consignors.some((c) => c.id === input.consignorId)) throw new Error("Unknown consignor.");
   if (!isCents(input.amount) || input.amount <= 0) throw new RangeError("Payout must be more than $0.");
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error("Payout date must be YYYY-MM-DD.");
-  return { ...ws, payouts: [...ws.payouts, { ...input, note: input.note.slice(0, 140), id: newId("pay") }] };
+  const settlementId = input.settlementId ?? null;
+  if (settlementId) {
+    const s = (ws.settlements ?? []).find((x) => x.id === settlementId);
+    if (!s || s.consignorId !== input.consignorId) throw new Error("That statement doesn't belong to this consignor.");
+  }
+  const { id: forcedId, ...rest } = input;
+  return { ...ws, payouts: [...ws.payouts, { ...rest, settlementId, note: input.note.slice(0, 140), id: forcedId ?? newId("pay") }] };
 }
 
 export function removePayout(ws: Workspace, id: string): Workspace {
+  if ((ws.settlements ?? []).some((s) => s.payouts.some((p) => p.id === id))) {
+    throw new Error("This payment is part of a closed statement and can't be deleted. Record a correction instead.");
+  }
   return { ...ws, payouts: ws.payouts.filter((p) => p.id !== id) };
+}
+
+/** Close a consignor's draft statement through `periodEnd` (see settlement.ts). */
+export function closeConsignorStatement(
+  ws: Workspace,
+  consignorId: string,
+  periodEnd: string,
+  opts: { now?: string; acknowledgeEstimatedFees?: boolean; id?: string } = {},
+): Workspace {
+  return closeStatement(ws, computeLedger(ws), consignorId, periodEnd, opts);
+}
+
+function migrateConsignor(c: Consignor): Consignor {
+  if (c.rules && c.rules.length) return c;
+  return {
+    ...c,
+    rules: [
+      {
+        id: `rv_${c.id}_1`,
+        consignorId: c.id,
+        consignorBps: c.rule.consignorBps,
+        base: c.rule.base,
+        costsConsidered: c.rule.base === "after_fees_and_costs",
+        effectiveFrom: FIRST_DAY,
+        createdAt: FIRST_DAY + "T00:00:00.000Z",
+        note: "Migrated from a single rule",
+        supersedes: null,
+      },
+    ],
+  };
+}
+
+/** Bring a workspace saved by an earlier prototype version up to date (pure). */
+export function migrateWorkspace(ws: Workspace): Workspace {
+  return { ...ws, consignors: ws.consignors.map(migrateConsignor), settlements: ws.settlements ?? [] };
 }
 
 export function updateSettings(ws: Workspace, patch: Partial<Workspace["settings"]>): Workspace {

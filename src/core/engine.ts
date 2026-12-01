@@ -4,6 +4,7 @@ import {
   type Adjustment,
   type Consignor,
   type ConsignorResult,
+  type RuleVersion,
   type FeeBreakdown,
   type FeeModel,
   type FeeSource,
@@ -114,6 +115,66 @@ export function splitAmount(base: Cents, rule: SplitRule): { consignor: Cents; s
   return { consignor, seller: base - consignor };
 }
 
+/** Rule version that applies to a sale: latest effectiveFrom ≤ order placed date (fallback: completed date). */
+export function ruleVersionFor(consignor: Consignor, line: Pick<SaleLine, "placedDate" | "date">): RuleVersion {
+  const versions = consignor.rules.length
+    ? consignor.rules
+    : [legacyVersion(consignor)];
+  const sorted = [...versions].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt));
+  const day = line.placedDate ?? line.date;
+  if (!day) return sorted[sorted.length - 1]!;
+  let pick = sorted[0]!;
+  for (const v of sorted) if (v.effectiveFrom <= day) pick = v;
+  return pick;
+}
+
+function legacyVersion(c: Consignor): RuleVersion {
+  return {
+    id: `rv_legacy_${c.id}`,
+    consignorId: c.id,
+    consignorBps: c.rule.consignorBps,
+    base: c.rule.base,
+    costsConsidered: c.rule.base === "after_fees_and_costs",
+    effectiveFrom: "2000-01-01",
+    createdAt: "2000-01-01T00:00:00.000Z",
+    note: "",
+    supersedes: null,
+  };
+}
+
+export interface ShareInputs {
+  gross: Cents;
+  /** refund stated on the sale row itself */
+  rowRefund: Cents;
+  feesTotal: Cents;
+  shippingCost: Cents;
+  /** null = unknown (≠ 0) */
+  cost: Cents | null;
+}
+
+/**
+ * Consignor share of one sale given the cumulative net of refund rows attached so far.
+ * Pure; used both for the line total and, step by step, for each refund's delta on statements.
+ */
+export function consignorShareAt(
+  x: ShareInputs,
+  rule: SplitRule,
+  refundRows: Cents,
+): { base: Cents; share: Cents; negativeBase: boolean; fullRefund: boolean } {
+  const r = Math.max(0, refundRows);
+  const netBefore = x.gross - x.rowRefund - x.feesTotal - x.shippingCost;
+  const net = netBefore - r;
+  // Refund rows carry the SELLER's debit (a full refund also claws back fees/shipping), not what the
+  // buyer got back. A debit that wipes out the sale's net = item fully refunded (audit M2).
+  const fullRefund = r > 0 && r >= netBefore;
+  const buyerRefund = Math.min(x.gross, x.rowRefund + (fullRefund ? x.gross - x.rowRefund : r));
+  const c = x.cost ?? 0;
+  let base = rule.base === "gross" ? x.gross - buyerRefund : rule.base === "after_fees" ? net : net - c;
+  const negativeBase = base < 0 && !fullRefund;
+  if (base < 0) base = 0;
+  return { base, share: splitAmount(base, rule).consignor, negativeBase, fullRefund };
+}
+
 function emptyTotals(): Totals {
   return {
     lines: 0,
@@ -172,7 +233,7 @@ export function computeLine(
       gross: 0, refund: 0, refundFromAdjustments: 0,
       fees: { ...ZERO_FEES }, feeSource: "none", shippingCost: 0, netAfterFees: 0,
       cost, costSource, splitBase: consignor ? 0 : null,
-      consignorShare: 0, clawback: 0, sellerShare: 0, sellerProfit: 0, issues,
+      consignorShare: 0, ruleVersionId: null, clawback: 0, sellerShare: 0, sellerProfit: 0, issues,
     };
   }
 
@@ -190,8 +251,6 @@ export function computeLine(
   // claws back fees/shipping — it is not the amount the buyer got back. For a split on the sale price we
   // need the buyer-side refund: a debit that wipes out the sale's net means the item was fully refunded;
   // a smaller debit is a partial refund of that amount (W-22).
-  const fullRefundByRows = refundFromAdjustments > 0 && refundFromAdjustments >= netBeforeAdjustments;
-  const buyerRefund = Math.min(gross, rowRefund + (fullRefundByRows ? gross - rowRefund : refundFromAdjustments));
   if (refundFromAdjustments === 0 ? refund > gross + line.shipping + line.tax + 1 : refundFromAdjustments > gross + line.shipping + line.tax + fee.fees.total + shippingCost + 1) {
     issues.push({
       code: "refund_exceeds_sale",
@@ -208,28 +267,34 @@ export function computeLine(
   let sellerShare = netAfterFees;
   let sellerProfit: Cents | null;
 
+  let ruleVersionId: string | null = null;
   if (consignor) {
     const c = cost ?? 0;
-    const rule = consignor.rule;
-    const baseFor = (lateRefundIncluded: boolean) =>
-      rule.base === "gross"
-        ? gross - (lateRefundIncluded ? buyerRefund : rowRefund)
-        : rule.base === "after_fees"
-          ? lateRefundIncluded ? netAfterFees : netBeforeAdjustments
-          : (lateRefundIncluded ? netAfterFees : netBeforeAdjustments) - c;
-    splitBase = baseFor(true);
+    const version = ruleVersionFor(consignor, line);
+    ruleVersionId = version.id;
+    const rule: SplitRule = { consignorBps: version.consignorBps, base: version.base };
+    const inputs: ShareInputs = { gross, rowRefund, feesTotal: fee.fees.total, shippingCost, cost };
     if (rule.base === "after_fees_and_costs" && cost === null) {
       issues.push({
         code: "missing_cost",
         severity: "warning",
         row: line.sourceRow,
         lineId: line.id,
-        message: `"${line.title}": ${consignor.name}'s split is after costs, but this item has no cost yet. Their share is shown as if the cost were $0 — add the cost before paying.`,
+        message: `"${line.title}": ${consignor.name}'s split is after costs, but this item has no cost yet (unknown, not $0). Their share is shown as if the cost were $0 and is NOT final — enter the cost, or set it to $0 if it really was free.`,
       });
     }
-    if (splitBase < 0 && fullRefundByRows) {
-      splitBase = 0; // fully refunded item: nothing to split, shown as a late refund (clawback)
-    } else if (splitBase < 0) {
+    if (fee.source === "estimated" && rule.base !== "gross") {
+      issues.push({
+        code: "estimated_fees_in_split",
+        severity: "warning",
+        row: line.sourceRow,
+        lineId: line.id,
+        message: `"${line.title}": ${consignor.name}'s split depends on fees, and the fees for this sale are estimated (not in the file). The share is not final.`,
+      });
+    }
+    const now = consignorShareAt(inputs, rule, refundFromAdjustments);
+    splitBase = now.base;
+    if (now.negativeBase) {
       issues.push({
         code: "negative_split_base",
         severity: "warning",
@@ -237,13 +302,10 @@ export function computeLine(
         lineId: line.id,
         message: `Order ${line.orderId}: after refunds and fees nothing is left to split for ${consignor.name}. Their share is $0 — check your agreement.`,
       });
-      splitBase = 0;
     }
-    const split = splitAmount(splitBase, rule);
-    consignorShare = split.consignor;
+    consignorShare = now.share;
     if (refundFromAdjustments > 0) {
-      // What the consignor would have been owed without the late refund rows.
-      clawback = Math.max(0, splitAmount(Math.max(0, baseFor(false)), rule).consignor - consignorShare);
+      clawback = Math.max(0, consignorShareAt(inputs, rule, 0).share - consignorShare);
     }
     sellerShare = netAfterFees - consignorShare;
     // Unknown cost under an "after costs" rule makes the result uncertain → incomplete.
@@ -267,7 +329,7 @@ export function computeLine(
     line, owner, ownerSource, excluded: false,
     gross, refund, refundFromAdjustments,
     fees: fee.fees, feeSource: fee.source, shippingCost, netAfterFees,
-    cost, costSource, splitBase, consignorShare, clawback, sellerShare, sellerProfit, issues,
+    cost, costSource, splitBase, consignorShare, ruleVersionId, clawback, sellerShare, sellerProfit, issues,
   };
 }
 
@@ -361,7 +423,8 @@ export function computeLedger(ws: Workspace): Ledger {
         continue;
       }
       if (lineId) {
-        refundByLine.set(lineId, (refundByLine.get(lineId) ?? 0) + Math.abs(a.amount));
+        // Signed: refund rows are negative (add to the refund), reversals/appeals positive (reduce it).
+        refundByLine.set(lineId, (refundByLine.get(lineId) ?? 0) - a.amount);
         if ((linesPerOrder.get(a.orderId!) ?? 0) > 1) {
           adjIssues.push({
             code: "refund_split_across_order",
@@ -371,6 +434,15 @@ export function computeLedger(ws: Workspace): Ledger {
             message: `Refund on order ${a.orderId} was applied to the first item of that order. Reassign the item owner if it belongs to another one.`,
           });
         }
+      } else if (a.amount > 0) {
+        adjTotals.other += a.amount;
+        bumpShow(a, "other", a.amount);
+        adjIssues.push({
+          code: "refund_reversal_unmatched",
+          severity: "warning",
+          row: a.sourceRow,
+          message: `A refund reversal of $${(a.amount / 100).toFixed(2)}${a.orderId ? ` on order ${a.orderId}` : ""} doesn't match a sale you've imported. It's counted as your income, not split with a consignor.`,
+        });
       } else {
         adjTotals.unmatchedRefunds += Math.abs(a.amount);
         bumpShow(a, "unmatchedRefunds", Math.abs(a.amount));
@@ -393,6 +465,14 @@ export function computeLedger(ws: Workspace): Ledger {
     }
   }
 
+  // A reversal larger than the refunds attached (e.g. refund in a file not imported) can't make a
+  // sale worth more than it was: the excess is seller income, never split.
+  for (const [lineId, v] of refundByLine) {
+    if (v < 0) {
+      adjTotals.other += -v;
+      refundByLine.set(lineId, 0);
+    }
+  }
   const lines = ws.lines.map((l) =>
     computeLine(l, ws, firstLineOfOrder.get(l.orderId) === l.id, refundByLine.get(l.id) ?? 0),
   );

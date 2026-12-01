@@ -1,0 +1,345 @@
+/**
+ * TASK 04 regression suite: versioned rules, settlement lifecycle and data-contract edge cases.
+ * Expected values are computed by hand in the comments (integer cents).
+ */
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { computeLedger } from "@/core/engine";
+import { statementsFor, StatementBlockedError, weekEnd } from "@/core/settlement";
+import {
+  addConsignor,
+  changeRule,
+  closeConsignorStatement,
+  commitImport,
+  createWorkspace,
+  MappingError,
+  previewImport,
+  recordPayout,
+  removeImport,
+  removePayout,
+  setCost,
+  setOwner,
+} from "@/core/workspace";
+import type { Workspace } from "@/core/types";
+
+const H = [
+  "Transaction Completed at UTC", "Order Placed At UTC", "Transaction Type", "Order ID", "Listing Title",
+  "Post Coupon Price", "Shipping Fee", "Commission Fee", "Payment Processing Fee", "Transaction Amount",
+  "Ledger Transaction ID", "Cost of Goods", "Transaction Currency",
+].join(",");
+const money = (c: number) => (c / 100).toFixed(2);
+/** sale row: price/comm/proc in cents; net = price − comm − proc */
+const sale = (tx: string, order: string, title: string, placed: string, completed: string, price: number, comm: number, proc: number, cost = "") =>
+  [`${completed}T23:00:00Z`, `${placed}T20:00:00Z`, "Order Earnings", order, title, money(price), "0.00", money(comm), money(proc), money(price - comm - proc), tx, cost, "USD"].join(",");
+const adj = (tx: string, type: string, order: string, completed: string, amount: number, currency = "USD") =>
+  [`${completed}T12:00:00Z`, "", type, order, "", "", "", "", "", money(amount), tx, "", currency].join(",");
+const file = (...rows: string[]) => `${H}\n${rows.join("\n")}\n`;
+function load(ws: Workspace, csv: string) {
+  const pv = previewImport("t.csv", csv);
+  return commitImport(ws, pv, pv.detected.mapping);
+}
+const JD60 = { name: "Jordan", tag: "JD", rule: { consignorBps: 6000, base: "after_fees" as const } };
+
+/** S1: $100 sale, fees 8.00 + 3.20 → net 88.80 → 60% = 53.28 */
+function closedAndPaid() {
+  let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+  ws = addConsignor(ws, JD60);
+  const id = ws.consignors[0]!.id;
+  ws = closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-09T00:00:00Z" });
+  const s1 = ws.settlements![0]!;
+  ws = recordPayout(ws, { consignorId: id, amount: s1.closingBalance, date: "2026-11-09", note: "Zelle", settlementId: s1.id });
+  return { ws, id, s1 };
+}
+
+describe("1. rule change after payment", () => {
+  it("can't start inside a closed period; old sales keep their rule; closed statement unchanged", () => {
+    const { ws: ws0, id, s1 } = closedAndPaid();
+    expect(s1.closingBalance).toBe(5328);
+    expect(() => changeRule(ws0, id, { rule: { consignorBps: 7000, base: "after_fees" }, effectiveFrom: "2026-11-05" })).toThrow(/closed/);
+    let ws = changeRule(ws0, id, { rule: { consignorBps: 7000, base: "after_fees" }, note: "Raised to 70%" });
+    const versions = ws.consignors[0]!.rules;
+    expect(versions).toHaveLength(2);
+    expect(versions[1]!.effectiveFrom).toBe("2026-11-09"); // day after the last closed period
+    expect(versions[1]!.supersedes).toBe(versions[0]!.id);
+    // S2 placed after the change: 50.00 − 4.00 − 1.75 = 44.25 → 70% = 30.975 → 30.98
+    // S3 placed BEFORE the change but completed after: 20.00 − 1.60 − 0.88 = 17.52 → 60% = 10.512 → 10.51
+    ws = load(ws, file(
+      sale("T2", "A2", "Card [JD]", "2026-11-10", "2026-11-11", 5000, 400, 175),
+      sale("T3", "A3", "Card [JD]", "2026-11-08", "2026-11-10", 2000, 160, 88),
+    )).workspace;
+    const st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.closed[0]!.entries).toEqual(s1.entries);
+    expect(st.closed[0]!.status).toBe("PAID");
+    expect(st.closed[0]!.pendingCorrection).toBe(0);
+    const byOrder = Object.fromEntries(st.draft.entries.map((e) => [e.orderId, e]));
+    expect(byOrder.A2!.amount).toBe(3098);
+    expect(byOrder.A2!.consignorBps).toBe(7000);
+    expect(byOrder.A3!.amount).toBe(1051);
+    expect(byOrder.A3!.consignorBps).toBe(6000);
+    // opening 53.28 + period 41.49 − payout 53.28 (recorded after close) = 41.49
+    expect(st.draft.openingBalance).toBe(5328);
+    expect(st.draft.closingBalance).toBe(3098 + 1051);
+  });
+});
+
+describe("2–3. refund after close, partial and full", () => {
+  it("a partial refund after close posts a delta on the next statement with the ORIGINAL rule", () => {
+    let { ws, id, s1 } = closedAndPaid();
+    ws = changeRule(ws, id, { rule: { consignorBps: 7000, base: "after_fees" } });
+    // refund −20.00 (< net 88.80 → partial): base 68.80 → 60% = 41.28 → delta −12.00 (not 70%)
+    ws = load(ws, file(adj("R1", "Order Refund", "A1", "2026-11-12", -2000))).workspace;
+    const st = statementsFor(ws, computeLedger(ws), id);
+    const r = st.draft.entries.find((e) => e.kind === "refund")!;
+    expect(r.amount).toBe(-1200);
+    expect(r.consignorBps).toBe(6000);
+    expect(r.date).toBe("2026-11-12");
+    expect(st.closed[0]!.entries).toEqual(s1.entries);
+    expect(st.closed[0]!.closingBalance).toBe(5328);
+    expect(st.draft.closingBalance).toBe(5328 - 1200 - 5328); // opening + refund − payout = −12.00 (owes back)
+  });
+
+  it("a full refund (debit ≥ net) removes the whole share", () => {
+    let { ws, id } = closedAndPaid();
+    ws = load(ws, file(adj("R2", "Order Refund", "A1", "2026-11-12", -(8880 + 320)))).workspace;
+    const st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.draft.entries.find((e) => e.kind === "refund")!.amount).toBe(-5328);
+  });
+
+  it("an appealed refund restores the share; refund shipping costs are never split", () => {
+    let { ws, id } = closedAndPaid();
+    ws = load(ws, file(
+      adj("R3", "Order Refund", "A1", "2026-11-12", -9200),
+      adj("R4", "Order Refund Shipping Costs", "A1", "2026-11-12", -599),
+      adj("R5", "Appealed Order Refund", "A1", "2026-11-20", 9200),
+    )).workspace;
+    const l = computeLedger(ws);
+    const st = statementsFor(ws, l, id);
+    const kinds = st.draft.entries.map((e) => [e.kind, e.amount]);
+    expect(kinds).toEqual([["refund", -5328], ["refund_reversal", 5328]]);
+    expect(l.totals.otherAdjustments).toBe(-599); // seller-level shipping cost
+  });
+});
+
+describe("4–5. duplicate and overlapping imports", () => {
+  it("same file twice adds nothing", () => {
+    const csv = file(sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320));
+    const a = load(createWorkspace(), csv);
+    const b = load(a.workspace, csv);
+    expect(b.batch.accepted).toBe(0);
+    expect(b.batch.duplicates).toBe(1);
+  });
+
+  it("overlapping exports keep one copy of each ledger transaction; two transactions of one order stay distinct", () => {
+    const f1 = file(sale("T1", "A1", "Card", "2026-11-03", "2026-11-04", 10000, 800, 320), adj("T2", "Order Refund", "A1", "2026-11-05", -1000));
+    const f2 = file(adj("T2", "Order Refund", "A1", "2026-11-05", -1000), sale("T3", "A9", "Card", "2026-11-06", "2026-11-07", 2000, 160, 88));
+    const a = load(createWorkspace(), f1);
+    const b = load(a.workspace, f2);
+    expect(b.batch.duplicates).toBe(1);
+    expect(b.workspace.lines).toHaveLength(2);
+    expect(b.workspace.adjustments).toHaveLength(1);
+    expect(computeLedger(b.workspace).reconciliation.difference).toBe(0);
+  });
+
+  it("a repeated ledger transaction id inside one file is skipped with a warning", () => {
+    const out = load(createWorkspace(), file(sale("T1", "A1", "Card", "2026-11-03", "2026-11-04", 10000, 800, 320), sale("T1", "A1", "Card", "2026-11-03", "2026-11-04", 10000, 800, 320)));
+    expect(out.batch.accepted).toBe(1);
+    expect(out.issues.some((i) => i.code === "duplicate_transaction_id")).toBe(true);
+  });
+});
+
+describe("6–7. unknown cost vs cost explicitly $0", () => {
+  const costRule = { name: "Kim", tag: "KM", rule: { consignorBps: 6000, base: "after_fees_and_costs" as const } };
+  it("unknown cost blocks closing; the result is not final anywhere", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [KM]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, costRule);
+    const id = ws.consignors[0]!.id;
+    const l = computeLedger(ws);
+    const st = statementsFor(ws, l, id);
+    expect(st.draft.status).toBe("NEEDS_REVIEW");
+    expect(st.draft.blockers.map((b) => b.code)).toEqual(["missing_cost"]);
+    expect(l.consignors[0]!.linesMissingCost).toBe(1);
+    expect(l.totals.profitComplete).toBe(false);
+    expect(() => closeConsignorStatement(ws, id, "2026-11-08")).toThrow(StatementBlockedError);
+  });
+
+  it("cost set to $0 is known: no blocker, closes, share on full net (88.80 × 60% = 53.28)", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [KM]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, costRule);
+    const id = ws.consignors[0]!.id;
+    ws = setCost(ws, [ws.lines[0]!.id], 0);
+    const st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.draft.blockers).toEqual([]);
+    ws = closeConsignorStatement(ws, id, "2026-11-08");
+    expect(ws.settlements![0]!.closingBalance).toBe(5328);
+  });
+
+  it("a file Cost of Goods of 0.00 counts as known $0; an empty cell stays unknown", () => {
+    let ws = load(createWorkspace(), file(
+      sale("T1", "A1", "Card [KM]", "2026-11-03", "2026-11-04", 10000, 800, 320, "0.00"),
+      sale("T2", "A2", "Card [KM]", "2026-11-03", "2026-11-04", 10000, 800, 320, ""),
+    )).workspace;
+    ws = addConsignor(ws, costRule);
+    const l = computeLedger(ws);
+    expect(l.lines.map((r) => r.cost)).toEqual([0, null]);
+    expect(statementsFor(ws, l, ws.consignors[0]!.id).draft.blockers).toHaveLength(1);
+  });
+});
+
+describe("8. cent rounding", () => {
+  it("each sale is rounded half away from zero; totals are the sum of rounded lines", () => {
+    // three sales with net 1.01 at 33.33% → 101 × 3333 / 10000 = 33.66 → 34 each → 1.02 total
+    let ws = load(createWorkspace(), file(
+      sale("T1", "A1", "x [RR]", "2026-11-03", "2026-11-04", 101, 0, 0),
+      sale("T2", "A2", "x [RR]", "2026-11-03", "2026-11-04", 101, 0, 0),
+      sale("T3", "A3", "x [RR]", "2026-11-03", "2026-11-04", 101, 0, 0),
+      sale("T4", "A4", "y [HC]", "2026-11-03", "2026-11-04", 3, 0, 0),
+    )).workspace;
+    ws = addConsignor(ws, { name: "R", tag: "RR", rule: { consignorBps: 3333, base: "after_fees" } });
+    ws = addConsignor(ws, { name: "H", tag: "HC", rule: { consignorBps: 5000, base: "after_fees" } });
+    const l = computeLedger(ws);
+    const r = statementsFor(ws, l, ws.consignors[0]!.id).draft;
+    expect(r.entries.map((e) => e.amount)).toEqual([34, 34, 34]);
+    expect(r.closingBalance).toBe(102);
+    expect(statementsFor(ws, l, ws.consignors[1]!.id).draft.closingBalance).toBe(2); // 1.5¢ → 2¢
+    for (const line of l.lines) expect(line.consignorShare + line.sellerShare).toBe(line.netAfterFees);
+  });
+});
+
+describe("9 + 12. negative adjustments and preserved history", () => {
+  it("moving a closed sale away creates a linked negative correction once; the closed snapshot never changes", () => {
+    let { ws, id, s1 } = closedAndPaid();
+    const frozen = JSON.stringify(ws.settlements);
+    ws = setOwner(ws, [ws.lines[0]!.id], "self");
+    let st = statementsFor(ws, computeLedger(ws), id);
+    const corr = st.draft.entries.find((e) => e.kind === "correction")!;
+    expect(corr.amount).toBe(-5328);
+    expect(corr.correctsSettlementId).toBe(s1.id);
+    expect(st.closed[0]!.pendingCorrection).toBe(-5328);
+    expect(JSON.stringify(ws.settlements)).toBe(frozen);
+    // opening 53.28 + correction −53.28 − payout 53.28 = −53.28 (overpaid → deduct from next payout)
+    expect(st.draft.closingBalance).toBe(-5328);
+    ws = closeConsignorStatement(ws, id, "2026-11-15");
+    st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.closed[1]!.status).toBe("PAID"); // nothing due
+    expect(st.closed[1]!.closingBalance).toBe(-5328);
+    expect(st.draft.entries.filter((e) => e.kind === "correction")).toHaveLength(0); // not repeated
+    expect(st.draft.openingBalance).toBe(-5328);
+    expect(JSON.stringify(st.closed[0]!.entries)).toBe(JSON.stringify(s1.entries));
+  });
+
+  it("a closed statement's payment and its file can't be deleted", () => {
+    const { ws } = closedAndPaid();
+    const pay = ws.payouts[0]!;
+    // the payout was recorded after close, so it isn't in snapshot #1 and can still be removed…
+    expect(() => removePayout(ws, pay.id)).not.toThrow();
+    // …but the file whose rows are in a closed statement is locked
+    expect(() => removeImport(ws, ws.imports[0]!.id)).toThrow(/closed statement/);
+  });
+});
+
+describe("10. transactions without a known association", () => {
+  it("unmatched refunds and shipment charges stay with the seller, never on a consignor statement", () => {
+    let ws = load(createWorkspace(), file(
+      sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320),
+      adj("R9", "Order Refund", "ZZZ", "2026-11-05", -1500),
+      adj("S1", "Shipping Charge", "", "2026-11-05", -340),
+    )).workspace;
+    ws = addConsignor(ws, JD60);
+    const l = computeLedger(ws);
+    const st = statementsFor(ws, l, ws.consignors[0]!.id);
+    expect(st.draft.entries.map((e) => e.kind)).toEqual(["sale"]);
+    expect(l.totals.unmatchedRefunds).toBe(1500);
+    expect(l.totals.otherAdjustments).toBe(-340);
+    expect(l.reconciliation.difference).toBe(0);
+  });
+});
+
+describe("11. partial payment", () => {
+  it("CLOSED → PARTIALLY_PAID → PAID", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, JD60);
+    const id = ws.consignors[0]!.id;
+    ws = closeConsignorStatement(ws, id, "2026-11-08");
+    const sid = ws.settlements![0]!.id;
+    expect(statementsFor(ws, computeLedger(ws), id).closed[0]!.status).toBe("CLOSED");
+    ws = recordPayout(ws, { consignorId: id, amount: 2000, date: "2026-11-09", note: "", settlementId: sid });
+    let c = statementsFor(ws, computeLedger(ws), id).closed[0]!;
+    expect([c.status, c.paid, c.remaining]).toEqual(["PARTIALLY_PAID", 2000, 3328]);
+    ws = recordPayout(ws, { consignorId: id, amount: 3328, date: "2026-11-10", note: "", settlementId: sid });
+    c = statementsFor(ws, computeLedger(ws), id).closed[0]!;
+    expect([c.status, c.remaining]).toEqual(["PAID", 0]);
+  });
+});
+
+describe("data contract", () => {
+  const fx = (n: string) => readFileSync(path.resolve(__dirname, "../../fixtures", n), "utf8");
+
+  it("rows in another currency are set aside, never summed", () => {
+    const out = load(createWorkspace(), file(sale("T1", "A1", "Card", "2026-11-03", "2026-11-04", 10000, 800, 320), adj("C1", "Tips", "", "2026-11-05", 700, "CAD")));
+    expect(out.batch.segregated).toEqual([{ currency: "CAD", rows: 1, net: 700 }]);
+    expect(out.workspace.adjustments).toHaveLength(0);
+    expect(out.issues.some((i) => i.code === "currency_unsupported")).toBe(true);
+    expect(computeLedger(out.workspace).reconciliation.difference).toBe(0);
+  });
+
+  it("Ledger exports (net only) and Seller API reports are rejected with a clear reason", () => {
+    for (const [name, re] of [["synthetic-whatnot-ledger-export.csv", /Ledger/], ["synthetic-whatnot-api-financial-report.csv", /Seller API/]] as const) {
+      const pv = previewImport(name, fx(name));
+      expect(pv.detected.format.supported).toBe(false);
+      expect(() => commitImport(createWorkspace(), pv, pv.detected.mapping)).toThrow(MappingError);
+      expect(() => commitImport(createWorkspace(), pv, pv.detected.mapping)).toThrow(re);
+    }
+  });
+
+  it("Title Case (documented names) and UPPER_SNAKE spellings give identical results", () => {
+    const a = load(createWorkspace(), fx("synthetic-whatnot-weekly-orders-2026-w46.csv"));
+    const b = load(createWorkspace(), fx("synthetic-whatnot-weekly-orders-2026-w46-upper-snake.csv"));
+    expect(a.batch.format).toBe("whatnot_weekly_orders");
+    expect(b.batch.format).toBe("whatnot_weekly_orders");
+    const la = computeLedger(a.workspace);
+    const lb = computeLedger(b.workspace);
+    expect(lb.totals).toEqual(la.totals);
+    expect(la.reconciliation.difference).toBe(0);
+  });
+
+  it("week-48 edge file: appeal restores Marcus's share, refund shipping stays with seller, CAD set aside, duplicate tx skipped", () => {
+    let ws = createWorkspace();
+    for (const w of ["w46", "w47", "w48-edge-cases"]) ws = load(ws, fx(`synthetic-whatnot-weekly-orders-2026-${w}.csv`)).workspace;
+    ws = addConsignor(ws, { name: "Marcus", tag: "MR", rule: { consignorBps: 7000, base: "after_fees" } });
+    const l = computeLedger(ws);
+    const refunded = l.lines.find((r) => r.line.orderId === "SYN-41013")!;
+    expect(refunded.refundFromAdjustments).toBe(0); // refund − appeal = 0
+    expect(refunded.clawback).toBe(0);
+    expect(ws.imports[2]!.segregated).toEqual([{ currency: "CAD", rows: 1, net: 700 }]);
+    expect(ws.imports[2]!.duplicates).toBe(1);
+    expect(l.reconciliation.difference).toBe(0);
+  });
+
+  it("weeks end on Sunday (Whatnot weekly report: Monday–Sunday UTC)", () => {
+    expect(weekEnd("2026-11-09")).toBe("2026-11-15");
+    expect(weekEnd("2026-11-15")).toBe("2026-11-15");
+  });
+});
+
+describe("exports carry the not-final caveat and closed-statement immutability", () => {
+  it("draft with unknown cost → CSV + PDF say NOT FINAL; closed → 'never recalculated'", async () => {
+    const { draftView, closedView } = await import("@/core/settlement");
+    const { statementViewToCsv, statementViewToPdf } = await import("@/core/export");
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [KM]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, { name: "Kim", tag: "KM", rule: { consignorBps: 6000, base: "after_fees_and_costs" } });
+    const id = ws.consignors[0]!.id;
+    let st = statementsFor(ws, computeLedger(ws), id);
+    const csv = statementViewToCsv(draftView(st));
+    expect(csv).toMatch(/NOT FINAL/);
+    expect(csv).toMatch(/A1/);
+    const pdf = await statementViewToPdf(draftView(st), { sellerName: "", generatedAt: "2026-12-01" });
+    expect(Buffer.from(pdf.slice(0, 5)).toString()).toBe("%PDF-");
+    ws = setCost(ws, [ws.lines[0]!.id], 0);
+    ws = closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-09T00:00:00Z" });
+    st = statementsFor(ws, computeLedger(ws), id);
+    const closedCsv = statementViewToCsv(closedView(st, 1));
+    expect(closedCsv).toMatch(/never recalculated/);
+    expect(closedCsv).not.toMatch(/NOT FINAL/);
+  });
+});

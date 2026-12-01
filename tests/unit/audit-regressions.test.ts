@@ -21,13 +21,14 @@ describe("M1 — 'ties out' can no longer be shown falsely", () => {
     expect(rec.difference).toBe(-890);
   });
 
-  it("a positive 'refund' row (reversal) is income, sign kept as written", () => {
-    const csv = `${HEAD}\nORDER_EARNINGS,C1,Card,20.00,1.60,0.60,17.80,\nORDER_REFUND,C1,Card,20.00,0,0,-5.00,\nORDER_REFUND_REVERSAL,C1,Card,20.00,0,0,5.00,\n`;
+  it("a positive refund row (reversal / appeal) cancels the refund on its order, sign kept as written", () => {
+    const csv = `${HEAD}\nORDER_EARNINGS,C1,Card,20.00,1.60,0.60,17.80,\nORDER_REFUND,C1,Card,20.00,0,0,-5.00,\nAPPEALED_ORDER_REFUND,C1,Card,20.00,0,0,5.00,\n`;
     const { workspace } = load(csv);
     const l = computeLedger(workspace);
     expect(l.reconciliation.fileTotal).toBe(1780);
     expect(l.reconciliation.difference).toBe(0);
-    expect(l.totals.otherAdjustments).toBe(500);
+    expect(l.lines[0]!.refund).toBe(0);
+    expect(l.totals.otherAdjustments).toBe(0);
   });
 
   it("re-importing a file doesn't double the file side", () => {
@@ -126,7 +127,7 @@ describe("functional audit T-M1 + UX support", () => {
     const text = readFileSync(path.resolve(__dirname, "../../fixtures/synthetic-whatnot-weekly-orders-2026-w46.csv"), "utf8");
     const pv = previewImport("w46.csv", text);
     const first = commitImport(createWorkspace(), pv, pv.detected.mapping);
-    const remapped = { ...pv.detected.mapping, itemPrice: "ORIGINAL_ITEM_PRICE" };
+    const remapped = { ...pv.detected.mapping, itemPrice: "Original Item Price" };
     const again = commitImport(first.workspace, pv, remapped);
     expect(again.batch.accepted + again.batch.adjustments).toBe(0);
     expect(again.batch.duplicates).toBe(43);
