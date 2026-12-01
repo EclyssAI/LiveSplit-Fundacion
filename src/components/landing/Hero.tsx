@@ -17,7 +17,7 @@ export function Hero() {
           </h1>
           <p className="mt-6 max-w-[38ch] text-lg text-ink-2">
             Upload your Weekly Orders Report and get a statement for each consignor: every line tied to a Whatnot Order
-            ID, your split printed on it, and late refunds taken off the next balance.
+            ID, your split printed on it, and late refunds on the next statement.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">
             <DemoLink location="hero" testId="cta-demo">

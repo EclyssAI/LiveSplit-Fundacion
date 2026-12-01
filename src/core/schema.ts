@@ -90,6 +90,7 @@ const entrySchema = z.object({
   splitBase: nullableCents,
   amount: cents,
   correctsSettlementId: shortText(80).nullable(),
+  adjustmentId: shortText(64).nullable().optional(),
   note: shortText(600),
 });
 

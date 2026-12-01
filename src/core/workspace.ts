@@ -131,7 +131,11 @@ export class MappingError extends Error {
 
 export function removeImport(ws: Workspace, importId: string): Workspace {
   const removed = new Set(ws.lines.filter((l) => l.importId === importId).map((l) => l.id));
-  const locked = (ws.settlements ?? []).find((s) => s.entries.some((e) => e.lineId && removed.has(e.lineId)));
+  const removedAdj = new Set(ws.adjustments.filter((a) => a.importId === importId).map((a) => a.id));
+  // Audit V2-M2: sales AND refund/appeal rows of a closed statement keep their file locked.
+  const locked = (ws.settlements ?? []).find((s) =>
+    s.entries.some((e) => (e.kind === "sale" && e.lineId && removed.has(e.lineId)) || (e.adjustmentId && removedAdj.has(e.adjustmentId))),
+  );
   if (locked) {
     throw new Error(`Rows from this file are part of closed statement #${locked.number}, so the file can't be removed. Closed statements never change.`);
   }
@@ -214,6 +218,13 @@ export function changeRule(
       `Statements through ${closedEnd} are closed, so a new split can start on ${earliest} at the earliest. Closed statements never change.`,
     );
   }
+  // Audit V2-m5: rules are chosen by ORDER date, periods by COMPLETED date. A closed sale ordered later than
+  // the period end must not be re-priced either.
+  const closedLineIds = new Set((ws.settlements ?? []).filter((s) => s.consignorId === consignorId).flatMap((s) => s.entries.map((e) => e.lineId)));
+  const latestClosedOrder = ws.lines.filter((l) => closedLineIds.has(l.id)).map((l) => l.placedDate ?? l.date ?? "").sort().at(-1);
+  if (latestClosedOrder && effectiveFrom <= latestClosedOrder) {
+    throw new Error(`A closed statement includes a sale ordered on ${latestClosedOrder}, so a new split must start after that date.`);
+  }
   const versions = c.rules.length ? c.rules : migrateConsignor(c).rules;
   const prev = [...versions].sort((a, b) => a.effectiveFrom.localeCompare(b.effectiveFrom) || a.createdAt.localeCompare(b.createdAt)).at(-1)!;
   if (prev.consignorBps === input.rule.consignorBps && prev.base === input.rule.base && prev.effectiveFrom === effectiveFrom) return ws;
@@ -234,6 +245,11 @@ export function updateConsignor(
   if (patch.rule) assertRule(patch.rule);
   const tag = patch.tag !== undefined ? normaliseTag(patch.tag) : undefined;
   if (tag && ws.consignors.some((c) => c.id !== id && c.tag === tag)) throw new Error(`Tag ${tag} is already used.`);
+  const current = ws.consignors.find((c) => c.id === id);
+  // Audit V2-m4: the tag decides which items belong to the consignor; changing it would silently move closed history.
+  if (tag !== undefined && current && tag !== current.tag && (ws.settlements ?? []).some((s) => s.consignorId === id)) {
+    throw new Error("This consignor has closed statements, so their tag can't change (it would move closed items). Assign items manually instead.");
+  }
   let next: Workspace = {
     ...ws,
     consignors: ws.consignors.map((c) =>
@@ -307,6 +323,11 @@ export function recordPayout(ws: Workspace, input: Omit<Payout, "id"> & { id?: s
   if (settlementId) {
     const s = (ws.settlements ?? []).find((x) => x.id === settlementId);
     if (!s || s.consignorId !== input.consignorId) throw new Error("That statement doesn't belong to this consignor.");
+    // Audit V2-M1: unpaid balances carry into the next closed statement — pay against the latest one only.
+    const latest = (ws.settlements ?? []).filter((x) => x.consignorId === input.consignorId).sort((a, b) => b.number - a.number)[0]!;
+    if (latest.id !== s.id) {
+      throw new Error(`Statement #${s.number}'s balance was carried into statement #${latest.number}. Record the payment against #${latest.number}.`);
+    }
   }
   const { id: forcedId, ...rest } = input;
   return { ...ws, payouts: [...ws.payouts, { ...rest, settlementId, note: input.note.slice(0, 140), id: forcedId ?? newId("pay") }] };

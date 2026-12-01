@@ -7,6 +7,7 @@ import { H2, LEAD, SECTION, WRAP } from "./styles";
 
 const INCLUDED = [
   "Weekly CSV uploads, every week kept.",
+  "Weekly statement close and payment records.",
   "All consignors and statements.",
   "Late-refund clawback.",
   "PDF and CSV exports.",

@@ -3,6 +3,8 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
   CANONICAL_FIELDS,
+  centsToDecimalString,
+  previewImport,
   FIELD_LABELS,
   REQUIRED_FIELDS,
   validateMapping,
@@ -15,6 +17,7 @@ import {
   type Workspace,
 } from "@/core";
 import { Button, ButtonLink, cn, Dialog, Pill, Select, useToast } from "@/components/ui";
+import { track } from "@/lib/analytics";
 import { actions, commit, ledgerFor, loadSample, previewCommit, previewFile, resetWorkspace, useWorkspace } from "@/lib/workspace-store";
 import { StartOwnDataDialog } from "./StartOwnData";
 import { PageHeader, PageSkeleton, Panel } from "./AppShell";
@@ -27,6 +30,55 @@ const SAMPLES: { key: SampleKey; label: string; note: string }[] = [
   { key: "spreadsheet", label: "Seller spreadsheet", note: "Hand-made columns, no fees" },
   { key: "broken", label: "File with broken rows", note: "See how row errors read" },
 ];
+
+/** Edge-case samples (Import page only): files that show how unusual or unsupported exports are handled. */
+type EdgeKey = "w48" | "ledger" | "api";
+const EDGE_SAMPLES: { key: EdgeKey; file: string; label: string; note: string }[] = [
+  { key: "w48", file: "synthetic-whatnot-weekly-orders-2026-w48-edge-cases.csv", label: "Week 48 edge cases", note: "Repeated row, refund appeal, a tip in CAD" },
+  { key: "ledger", file: "synthetic-whatnot-ledger-export.csv", label: "Ledger export", note: "Net amounts only, no fees" },
+  { key: "api", file: "synthetic-whatnot-api-financial-report.csv", label: "Seller API report", note: "Fee columns named differently" },
+];
+
+/** Rows in other currencies are kept out of every total; shown as "CAD 7.00", never as dollars. */
+function Segregated({ batch }: { batch: ImportOutcome["batch"] }) {
+  const seg = batch.segregated ?? [];
+  if (!seg.length) return null;
+  return (
+    <p className="text-base text-ink-2" data-testid="segregated-currencies">
+      <span className="type-label text-ink">Set aside, not added to any total: </span>
+      {seg.map((x, i) => (
+        <span key={x.currency} className="tnum">
+          {i ? "; " : ""}
+          {plural(x.rows, "row")} in {x.currency}
+          {x.net !== null ? ` (${x.currency} ${centsToDecimalString(x.net)})` : ""}
+        </span>
+      ))}
+      . Only USD rows are summed.
+    </p>
+  );
+}
+
+function Facts({ batch, matched, future, testId }: { batch: ImportOutcome["batch"]; matched: number; future: boolean; testId?: string }) {
+  const segRows = (batch.segregated ?? []).reduce((a, x) => a + x.rows, 0);
+  const items: [string, number][] = [
+    [future ? "New sales" : "Sales accepted", batch.accepted],
+    ["Refund / tip rows", batch.adjustments],
+    ["Refunds matched", matched],
+    ["Duplicates skipped", batch.duplicates],
+    ["Rejected", batch.rejected],
+  ];
+  if (segRows) items.push(["Other currency", segRows]);
+  return (
+    <dl className={cn("grid grid-cols-2 gap-x-6 gap-y-3", segRows ? "sm:grid-cols-6" : "sm:grid-cols-5")} data-testid={testId}>
+      {items.map(([k, v]) => (
+        <div key={k} className="flex flex-col">
+          <dt className="text-sm text-ink-2">{k}</dt>
+          <dd className={cn("text-2xl type-figure-lg", k === "Rejected" && v > 0 ? "text-negative" : "text-ink")}>{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 const SPREADSHEET_EXT = /\.(xlsx|xls|numbers|ods)$/i;
 
@@ -273,7 +325,7 @@ export function ImportScreen() {
   const problems = preview ? validateMapping(mapping, preview.parsed.headers) : [];
   // Dry run: exactly what Confirm would do, without applying it.
   const dry = useMemo(() => {
-    if (!preview || outcome || validateMapping(mapping, preview.parsed.headers).length) return null;
+    if (!preview || outcome || !preview.detected.format.supported || validateMapping(mapping, preview.parsed.headers).length) return null;
     const r = previewCommit(preview, mapping);
     return r.ok ? { outcome: r.value, matched: countMatchedRefunds(r.value), error: null } : { outcome: null, matched: 0, error: r.error };
     // workspace is a dependency: duplicates depend on what is already imported
@@ -330,6 +382,24 @@ export function ImportScreen() {
     else setError(r.error);
   }
 
+  async function readEdgeSample(key: EdgeKey) {
+    const sample = EDGE_SAMPLES.find((x) => x.key === key);
+    if (!sample) return;
+    setError(null);
+    setNote(null);
+    setBusy("Reading sample file…");
+    try {
+      const res = await fetch(`/samples/${sample.file}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Couldn't load the sample file.");
+      accept(previewImport(sample.file, await res.text()));
+      track("sample_loaded", { sample: key });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load the sample file.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
   function onDrop(e: DragEvent<HTMLDivElement>) {
     e.preventDefault();
     setDrag(false);
@@ -337,7 +407,7 @@ export function ImportScreen() {
   }
 
   function confirmImport() {
-    if (!preview || problems.length) return;
+    if (!preview || problems.length || !preview.detected.format.supported) return;
     const r = commit(preview, mapping);
     if (r.ok) {
       setOutcome(r.value);
@@ -349,6 +419,8 @@ export function ImportScreen() {
   if (!ready) return <PageSkeleton />;
 
   const allAuto = preview ? preview.detected.missingRequired.length === 0 && problems.length === 0 : false;
+  const format = preview?.detected.format ?? null;
+  const rejected = format ? !format.supported : false;
   const matchedAfter = outcome ? countMatchedRefunds({ ...outcome, workspace }) : 0;
   const dryOutcome = dry?.outcome ?? null;
   const dryMatched = dry?.matched ?? 0;
@@ -443,6 +515,27 @@ export function ImportScreen() {
               ))}
             </ul>
           </div>
+
+          <div>
+            <h3 className="mb-1 text-base type-label text-ink">Edge-case samples</h3>
+            <p className="mb-2 text-sm text-ink-3">How unusual rows and other Whatnot exports are handled. Two of these are refused on purpose.</p>
+            <ul className="grid gap-2 sm:grid-cols-3">
+              {EDGE_SAMPLES.map((s) => (
+                <li key={s.key}>
+                  <button
+                    type="button"
+                    data-testid={`sample-${s.key}`}
+                    disabled={!!busy}
+                    onClick={() => void readEdgeSample(s.key)}
+                    className="touch-target flex h-full w-full flex-col items-start gap-0.5 rounded-sm border border-dashed border-line-strong bg-surface px-4 py-3 text-left transition-colors duration-[var(--motion-fast)] hover:bg-sunken disabled:opacity-50"
+                  >
+                    <span className="type-label text-ink">{s.label}</span>
+                    <span className="text-sm text-ink-3">{s.note}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
         </section>
       ) : null}
 
@@ -454,20 +547,10 @@ export function ImportScreen() {
           <p className="mt-1 type-heading text-xl text-ink" role="status">
             {summarise(outcome, matchedAfter, false)}
           </p>
-          <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-5">
-            {[
-              ["Sales accepted", outcome.batch.accepted],
-              ["Refund / tip rows", outcome.batch.adjustments],
-              ["Refunds matched", matchedAfter],
-              ["Duplicates skipped", outcome.batch.duplicates],
-              ["Rejected", outcome.batch.rejected],
-            ].map(([k, v]) => (
-              <div key={k} className="flex flex-col">
-                <dt className="text-sm text-ink-2">{k}</dt>
-                <dd className={cn("text-2xl type-figure-lg", k === "Rejected" && Number(v) > 0 ? "text-negative" : "text-ink")}>{v}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="mt-4 flex flex-col gap-3">
+            <Facts batch={outcome.batch} matched={matchedAfter} future={false} />
+            <Segregated batch={outcome.batch} />
+          </div>
           <TagSuggestions workspace={workspace} />
           <div className="mt-6">
             <h3 className="mb-3 type-heading text-lg">Row issues</h3>
@@ -494,14 +577,30 @@ export function ImportScreen() {
               </Button>
             </div>
             <div className="flex flex-col gap-4 px-4 py-4 sm:px-6 sm:py-5" data-testid="dry-run">
-              <p className="text-base text-ink-2">
-                {plural(preview.parsed.rows.length, "row")}, {plural(preview.parsed.headers.length, "column")}.{" "}
-                {plural(Object.keys(preview.detected.mapping).length, "column")} matched automatically.
+              <p className="flex flex-wrap items-center gap-2 text-base text-ink" data-testid="detected-format">
+                <span className="type-label">Detected: {format?.label}</span>
+                {rejected ? <Pill kind="error">Not supported</Pill> : format?.kind === "spreadsheet" ? <Pill kind="estimated">Columns matched by name</Pill> : <Pill kind="file">Supported</Pill>}
               </p>
-              {dryOutcome ? (
-                <p className="type-heading text-xl text-ink" data-testid="dry-run-summary">
-                  {summarise(dryOutcome, dryMatched, true)}
-                </p>
+              <p className="text-base text-ink-2">
+                {plural(preview.parsed.rows.length, "row")}, {plural(preview.parsed.headers.length, "column")}.
+                {rejected ? "" : ` ${plural(Object.keys(preview.detected.mapping).length, "column")} matched automatically.`}
+              </p>
+              {rejected ? (
+                <div role="alert" className="flex flex-col gap-1 rounded-sm border-2 border-negative px-4 py-3" data-testid="format-rejected">
+                  <p className="type-heading text-lg text-negative">This file can&rsquo;t be imported</p>
+                  <p className="max-w-[70ch] text-base text-ink">{format?.note}</p>
+                </div>
+              ) : format?.kind === "spreadsheet" && format.note ? (
+                <p className="max-w-[70ch] text-sm text-ink-2">{format.note}</p>
+              ) : null}
+              {rejected ? null : dryOutcome ? (
+                <>
+                  <p className="type-heading text-xl text-ink" data-testid="dry-run-summary">
+                    {summarise(dryOutcome, dryMatched, true)}
+                  </p>
+                  <Facts batch={dryOutcome.batch} matched={dryMatched} future testId="dry-run-facts" />
+                  <Segregated batch={dryOutcome.batch} />
+                </>
               ) : dry?.error ? (
                 <p className="text-base text-negative">{dry.error}</p>
               ) : (
@@ -529,6 +628,7 @@ export function ImportScreen() {
             </div>
           </section>
 
+          {rejected ? null : (
           <details className="group rounded-md border border-line bg-surface" open={!allAuto || undefined}>
             <summary className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 sm:px-6">
               <span className="type-heading text-lg">Match your columns</span>
@@ -540,6 +640,7 @@ export function ImportScreen() {
               <MappingEditor preview={preview} mapping={mapping} onChange={setMapping} />
             </div>
           </details>
+          )}
 
           <Panel title="First rows" id="rows">
             <RowsPreview preview={preview} mapping={mapping} />
@@ -548,7 +649,11 @@ export function ImportScreen() {
           {/* Sticky confirm bar: above the mobile tab bar, at the viewport bottom on desktop */}
           <div className="sticky bottom-[calc(64px+env(safe-area-inset-bottom))] z-20 flex flex-col gap-3 rounded-md border border-ink bg-surface px-4 py-3 shadow-float sm:flex-row sm:items-center sm:justify-between sm:px-6 lg:bottom-4">
             <div className="min-w-0 text-base">
-              {problems.length ? (
+              {rejected ? (
+                <p className="text-negative" data-testid="confirm-blocked">
+                  {format?.label} files can&rsquo;t be imported. Use the Weekly Orders Report instead.
+                </p>
+              ) : problems.length ? (
                 <ul className="flex flex-col gap-1 text-negative" role="alert">
                   {problems.map((p) => (
                     <li key={p}>{p}</li>
@@ -565,7 +670,7 @@ export function ImportScreen() {
             </div>
             <div className="flex shrink-0 gap-3">
               <Button onClick={() => setPreview(null)}>Cancel</Button>
-              <Button variant="primary" data-testid="mapping-confirm" aria-disabled={problems.length > 0 || undefined} onClick={confirmImport}>
+              <Button variant="primary" data-testid="mapping-confirm" aria-disabled={problems.length > 0 || rejected || undefined} onClick={confirmImport}>
                 Confirm import
               </Button>
             </div>

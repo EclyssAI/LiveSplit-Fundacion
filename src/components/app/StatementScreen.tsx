@@ -2,23 +2,17 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { BASE_LABELS, bpsToPercentString, parseMoney, statementToCsv, statementToPdf, type ConsignorResult, type LineResult } from "@/core";
+import { addDays, BASE_LABELS, bpsToPercentString, parseMoney, statementToCsv, statementToPdf, type ConsignorResult, type LineResult } from "@/core";
 import { AffixInput, Button, ButtonLink, cn, Field, Input, MoneyValue, Pill, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
-import { actions, SHOP_NAME_KEY, useWorkspace } from "@/lib/workspace-store";
+import { actions, statementsOf, useWorkspace } from "@/lib/workspace-store";
 import { EmptyState, PageSkeleton, Panel } from "./AppShell";
+import { DraftStatement } from "./DraftStatement";
 import { downloadBlob, slug } from "./download";
 import { formatDate, formatPeriod, plural, splitLabel, todayIso } from "./format";
-import { SplitEditor } from "./SplitEditor";
-
-/** Shop name from Settings; "" when unset (the PDF then omits "from …"). */
-function readShopName(): string {
-  try {
-    return localStorage.getItem(SHOP_NAME_KEY)?.trim() ?? "";
-  } catch {
-    return "";
-  }
-}
+import { LoopStepper, loopSteps, type StepKey } from "./LoopStepper";
+import { RuleHistory } from "./RuleHistory";
+import { readShopName, StatementHistory } from "./StatementHistory";
 
 function LineStatus({ r }: { r: LineResult }) {
   return (
@@ -94,9 +88,12 @@ function RecordPayout({ cr }: { cr: ConsignorResult }) {
 export function StatementScreen() {
   const params = useParams<{ id: string }>();
   const id = params?.id ?? "";
-  const { ready, ledger } = useWorkspace();
+  const { ready, ledger, workspace } = useWorkspace();
   const toast = useToast();
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [periodEnd, setPeriodEnd] = useState<string | null>(null);
+  const [ack, setAck] = useState(false);
+  const [open, setOpen] = useState<number | null>(null);
   const viewed = useRef<string | null>(null);
   const cr = ledger.consignors.find((c) => c.consignor.id === id);
 
@@ -118,10 +115,40 @@ export function StatementScreen() {
   }
 
   const c = cr.consignor;
+  // Statements from the engine; a period end that no longer exists (e.g. after a close) falls back to the latest.
+  const st0 = statementsOf(workspace, ledger, c.id, periodEnd);
+  const st = periodEnd && !st0.draft.suggestedEnds.includes(periodEnd) ? statementsOf(workspace, ledger, c.id, null) : st0;
+  const lastClosed = st.closed[st.closed.length - 1] ?? null;
+  const closedThrough = lastClosed?.periodEnd ?? null;
+  const ruleDefaultFrom = closedThrough ? addDays(closedThrough, 1) : (st.draft.periodStart ?? todayIso());
+  const numbers = new Map(st.closed.map((s) => [s.id, s.number]));
+  const numberOf = (sid: string) => numbers.get(sid) ?? null;
+  const { steps, focus } = loopSteps(st, ack);
+
   const period = formatPeriod(cr.lines.map((l) => l.line.date));
   const periodLabel = period ?? "All imported sales";
   const rulePct = bpsToPercentString(c.rule.consignorBps);
   const negative = cr.balance < 0;
+
+  function scrollTo(elId: string) {
+    // after React commits the state change
+    requestAnimationFrame(() => document.getElementById(elId)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  function openStatement(n: number | null) {
+    setOpen(n);
+    if (n !== null) scrollTo("statement-detail");
+  }
+
+  function go(k: StepKey) {
+    if (k === "review") scrollTo(st.draft.blockers.length ? "draft-blockers" : "draft");
+    else if (k === "close") scrollTo("draft");
+    else {
+      const n = focus ?? lastClosed?.number ?? null;
+      if (n !== null) openStatement(n);
+      else scrollTo("history");
+    }
+  }
 
   function exportCsv() {
     if (!cr) return;
@@ -158,7 +185,11 @@ export function StatementScreen() {
             <h1 className="type-heading text-2xl">{c.name}</h1>
             {c.tag ? <Pill kind="consignor">[{c.tag}]</Pill> : null}
           </div>
-          <p className="text-base text-ink-2">Statement for {periodLabel}</p>
+          <p className="text-base text-ink-2">
+            {st.closed.length
+              ? `${plural(st.closed.length, "closed statement")}, latest through ${formatDate(closedThrough)}. Sales from ${periodLabel}.`
+              : `Sales from ${periodLabel}. No statement closed yet.`}
+          </p>
           <p className="text-base text-ink">
             Split {splitLabel(c.rule.consignorBps)}: {rulePct} of each sale, worked out on {BASE_LABELS[c.rule.base].toLowerCase()}.
           </p>
@@ -180,20 +211,48 @@ export function StatementScreen() {
         </div>
       </header>
 
-      <div className="no-print flex flex-wrap gap-3">
-        <Button variant="primary" onClick={() => void exportPdf()} loading={pdfBusy} loadingLabel="Exporting…" data-testid="export-pdf">
-          Export PDF
-        </Button>
-        <Button onClick={exportCsv} data-testid="export-csv">
-          Export CSV
-        </Button>
-        <Button variant="quiet" onClick={() => window.print()}>
-          Print
-        </Button>
-        <a href="#split" className="inline-flex h-10 items-center px-1 type-label text-ink underline-offset-4 hover:underline">
-          Edit split
-        </a>
-      </div>
+      <LoopStepper steps={steps} onGo={go} />
+
+      <DraftStatement
+        st={st}
+        ack={ack}
+        onAck={setAck}
+        onPeriodEnd={setPeriodEnd}
+        numberOf={numberOf}
+        onOpenStatement={openStatement}
+        onClosed={(n) => {
+          setPeriodEnd(null);
+          setAck(false);
+          openStatement(n);
+        }}
+      />
+
+      <StatementHistory st={st} open={open} onOpen={openStatement} numberOf={numberOf} />
+
+      <Panel title="Split rule" id="split" className="no-print">
+        <RuleHistory key={`${c.id}-${closedThrough ?? "open"}`} consignor={c} defaultFrom={ruleDefaultFrom} closedThrough={closedThrough} />
+      </Panel>
+
+      <section aria-labelledby="account-title" className="flex flex-col gap-6 border-t border-line pt-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h2 id="account-title" className="type-heading text-xl">
+              Account to date
+            </h2>
+            <p className="max-w-[70ch] text-base text-ink-2">Every sale and payment since the first import, across all statements. The balance owed above comes from here.</p>
+          </div>
+          <div className="no-print flex flex-wrap gap-3">
+            <Button onClick={() => void exportPdf()} loading={pdfBusy} loadingLabel="Exporting…" data-testid="export-pdf">
+              Export PDF
+            </Button>
+            <Button onClick={exportCsv} data-testid="export-csv">
+              Export CSV
+            </Button>
+            <Button variant="quiet" onClick={() => window.print()}>
+              Print
+            </Button>
+          </div>
+        </div>
 
       <section aria-labelledby="summary-title" className="print-avoid-break grid gap-6 rounded-md border border-line bg-surface px-5 py-5 sm:px-6 lg:grid-cols-[1fr_minmax(22rem,28rem)]">
         <div>
@@ -278,7 +337,7 @@ export function StatementScreen() {
         ) : null}
       </section>
 
-      <Panel title="Statement lines" id="lines">
+      <Panel title="All sales" id="lines">
         {cr.lines.length === 0 ? (
           <p className="text-base text-ink-2">No items tagged [{c.tag}] in this period.</p>
         ) : (
@@ -378,7 +437,7 @@ export function StatementScreen() {
         )}
       </Panel>
 
-      <Panel title="Payouts" id="payouts">
+      <Panel title="All payments" id="payouts">
         {cr.payouts.length === 0 ? (
           <p className="mb-5 text-base text-ink-2">No payouts recorded yet.</p>
         ) : (
@@ -418,14 +477,13 @@ export function StatementScreen() {
           </ul>
         )}
         <div className="no-print border-t border-line pt-5">
-          <h3 className="mb-3 type-heading text-lg">Record payout</h3>
+          <h3 className="type-heading text-lg">Record a payment not tied to a statement</h3>
+          <p className="mb-3 mt-1 text-sm text-ink-3">For advances or anything paid outside a statement. It counts on the next statement. To pay a closed statement, open it above.</p>
           <RecordPayout cr={cr} />
         </div>
       </Panel>
 
-      <Panel title="Split rule" id="split" className="no-print">
-        <SplitEditor consignor={c} balance={cr.balance} />
-      </Panel>
+      </section>
 
       <p className="text-sm text-ink-3">
         {plural(cr.lines.length, "line")}, every one traceable to a Whatnot Order ID. Independent tool. Not affiliated with Whatnot, Inc. Not tax advice.

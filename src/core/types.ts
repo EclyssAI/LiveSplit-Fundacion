@@ -262,6 +262,8 @@ export interface SettlementEntry {
   amount: Cents;
   /** for corrections: the closed statement being corrected */
   correctsSettlementId: string | null;
+  /** for refund entries: the refund/appeal row that caused it (keeps its file locked once closed) */
+  adjustmentId?: string | null;
   /** human explanation (corrections, refunds) */
   note: string;
 }

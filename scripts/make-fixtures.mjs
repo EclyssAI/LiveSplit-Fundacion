@@ -103,7 +103,7 @@ function week({ start, weekNo, shows, idStart, extraRows = [] }) {
 const refundRow = (sale, type, amount, completed, message) => ({
   "Order Placed At UTC": "", "Transaction Completed at UTC": completed, "Transaction Type": type, "Transaction Message": message,
   "Order ID": sale["Order ID"], "Livestream ID": sale["Livestream ID"], "Livestream Title": sale["Livestream Title"],
-  "Shipment ID": sale["Shipment ID"], "Transaction Amount": c2(amount), "Ledger Transaction ID": ltx(),
+  "Shipment ID": sale["Shipment ID"], "Transaction Currency": "USD", "Transaction Amount": c2(amount), "Ledger Transaction ID": ltx(),
 });
 
 mkdirSync("fixtures", { recursive: true });

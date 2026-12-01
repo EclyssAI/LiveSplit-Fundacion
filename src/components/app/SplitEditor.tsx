@@ -1,35 +1,31 @@
 "use client";
 import { useEffect, useId, useRef, useState } from "react";
-import { bpsToPercentString, type Consignor, type SplitBase, type SplitRule } from "@/core";
+import { addDays, bpsToPercentString, type Consignor, type SplitBase, type SplitRule } from "@/core";
 import { AffixInput, displayMoney, SegmentedControl, Select, useToast } from "@/components/ui";
 import { actions } from "@/lib/workspace-store";
-import { splitLabel } from "./format";
+import { formatDate, splitLabel } from "./format";
+import { percentInputToBps } from "./RuleHistory";
 import { BASE_OPTIONS, ruleSentence } from "./shared";
 
 const PRESETS = [5000, 6000, 7000, 8000] as const;
 const PRESET_OPTIONS = PRESETS.map((bps) => ({ value: String(bps), label: splitLabel(bps), description: `Consignor ${bps / 100}%, you ${100 - bps / 100}%` }));
-
-/** "60" | "72.5" → basis points; null when not a valid 0–100 percent with ≤ 2 decimals. */
-function percentInputToBps(raw: string): number | null {
-  const s = raw.trim().replace(/%$/, "");
-  if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return null;
-  const [w, f = ""] = s.split(".");
-  const bps = Number(w) * 100 + Number((f + "00").slice(0, 2));
-  return bps >= 0 && bps <= 10_000 ? bps : null;
-}
 
 export interface SplitEditorProps {
   consignor: Consignor;
   /** Current balance from the engine, announced after a change. */
   balance: number;
   compact?: boolean;
+  /** End of the last closed statement (new versions start the day after), or null when nothing is closed. */
+  closedThrough?: string | null;
 }
+
+const TYPE_DELAY = 700;
 
 /**
  * Split control: presets + custom % + base. Changes apply immediately (live recalculation),
  * then a debounced toast offers Undo and a live region announces the new balance.
  */
-export function SplitEditor({ consignor, balance, compact = false }: SplitEditorProps) {
+export function SplitEditor({ consignor, balance, compact = false, closedThrough = null }: SplitEditorProps) {
   const toast = useToast();
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
@@ -37,13 +33,29 @@ export function SplitEditor({ consignor, balance, compact = false }: SplitEditor
   const [announce, setAnnounce] = useState(false);
   const burstStart = useRef<SplitRule | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Typed percents are saved after a pause (or on blur/Enter) so "7" → "75" makes ONE rule version, not two.
+  const typed = useRef<{ timer: ReturnType<typeof setTimeout>; rule: SplitRule } | null>(null);
 
   useEffect(
     () => () => {
       if (timer.current) clearTimeout(timer.current);
+      if (typed.current) clearTimeout(typed.current.timer);
     },
     [],
   );
+
+  function flushTyped() {
+    const t = typed.current;
+    if (!t) return;
+    clearTimeout(t.timer);
+    typed.current = null;
+    apply(t.rule);
+  }
+
+  function scheduleTyped(next: SplitRule) {
+    if (typed.current) clearTimeout(typed.current.timer);
+    typed.current = { rule: next, timer: setTimeout(flushTyped, TYPE_DELAY) };
+  }
 
   const rule = consignor.rule;
   const first = consignor.name.replace(/\s*\(sample\)$/, "");
@@ -110,12 +122,19 @@ export function SplitEditor({ consignor, balance, compact = false }: SplitEditor
               setDraft(v);
               const bps = percentInputToBps(v);
               if (bps === null) {
+                if (typed.current) clearTimeout(typed.current.timer);
+                typed.current = null;
                 setError(v.trim() === "" ? null : "Enter a percent from 0 to 100 (up to 2 decimals).");
                 return;
               }
-              apply({ ...rule, consignorBps: bps });
+              setError(null);
+              scheduleTyped({ ...rule, consignorBps: bps });
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") flushTyped();
             }}
             onBlur={() => {
+              flushTyped();
               if (percentInputToBps(draft ?? "") !== null || draft === null) setDraft(null);
             }}
           />
@@ -142,7 +161,11 @@ export function SplitEditor({ consignor, balance, compact = false }: SplitEditor
       <p id={`${id}-rule`} className="text-sm text-ink-2">
         {ruleSentence(consignor)}
       </p>
-      <p className="text-sm text-ink-3">Applies to every imported sale, including weeks you&rsquo;ve already paid.</p>
+      <p className="text-sm text-ink-3" data-testid="split-applies">
+        {closedThrough
+          ? `Applies to sales ordered on or after ${formatDate(addDays(closedThrough, 1))}. Closed statements don't change.`
+          : "Applies to every sale so far, since no statement is closed yet. Closed statements don't change."}
+      </p>
       {error ? (
         <p role="alert" className="text-sm text-negative">
           {error}

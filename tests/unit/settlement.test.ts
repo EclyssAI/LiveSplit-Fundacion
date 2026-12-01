@@ -343,3 +343,81 @@ describe("exports carry the not-final caveat and closed-statement immutability",
     expect(closedCsv).not.toMatch(/NOT FINAL/);
   });
 });
+
+describe("audit V2 regressions (docs/audit/FINANCIAL_AUDIT_V2.md)", () => {
+  it("M1: an unpaid balance carried into the next statement is due only once", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, JD60);
+    const id = ws.consignors[0]!.id;
+    ws = closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-30T00:00:00Z" });
+    const s1 = ws.settlements![0]!;
+    ws = recordPayout(ws, { consignorId: id, amount: 2000, date: "2026-11-09", note: "", settlementId: s1.id });
+    // 50.00 − 4.00 − 1.75 = 44.25 × 60% = 26.55; #2 closing = 53.28 + 26.55 − 20.00 = 59.83
+    ws = load(ws, file(sale("T2", "A2", "Card [JD]", "2026-11-10", "2026-11-11", 5000, 400, 175))).workspace;
+    ws = closeConsignorStatement(ws, id, "2026-11-15", { now: "2026-11-30T00:00:00Z" });
+    const st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.closed[1]!.closingBalance).toBe(5983);
+    expect(st.closed[0]!.remaining).toBe(0);
+    expect(st.closed[0]!.carriedTo).toBe(2);
+    expect(st.closed.reduce((a, s) => a + s.remaining, 0)).toBe(5983);
+    expect(() => recordPayout(ws, { consignorId: id, amount: 3328, date: "2026-11-16", note: "", settlementId: s1.id })).toThrow(/carried into statement #2/);
+  });
+
+  it("M2: a file whose refund rows are in a closed statement can't be removed", () => {
+    let { ws, id } = closedAndPaid();
+    const r = load(ws, file(adj("R1", "Order Refund", "A1", "2026-11-12", -1000)));
+    ws = closeConsignorStatement(r.workspace, id, "2026-11-15", { now: "2026-11-30T00:00:00Z" });
+    expect(() => removeImport(ws, r.batch.id)).toThrow(/closed statement/);
+  });
+
+  it("m1: can't close into the future", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, JD60);
+    expect(() => closeConsignorStatement(ws, ws.consignors[0]!.id, "2099-12-31", { now: "2026-12-01T00:00:00Z" })).toThrow(/can't be closed past/);
+  });
+
+  it("m2: a sale ordered before the first rule version blocks closing", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, { ...JD60, effectiveFrom: "2026-11-10" });
+    const st = statementsFor(ws, computeLedger(ws), ws.consignors[0]!.id);
+    expect(st.draft.blockers.map((b) => b.code)).toContain("no_rule_in_force");
+  });
+
+  it("m3: an undated refund lands on the open statement, not as a correction to a closed one", () => {
+    let { ws, id } = closedAndPaid();
+    ws = load(ws, `Transaction Type,Order ID,Transaction Amount,Ledger Transaction ID,Post Coupon Price\nOrder Refund,A1,-10.00,R7,\n`).workspace;
+    const st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.draft.entries.map((e) => e.kind)).toEqual(["refund"]);
+    expect(st.closed[0]!.pendingCorrection).toBe(0);
+  });
+
+  it("m4: the tag of a consignor with closed statements can't change", async () => {
+    const { updateConsignor } = await import("@/core/workspace");
+    const { ws, id } = closedAndPaid();
+    expect(() => updateConsignor(ws, id, { tag: "ZZ" })).toThrow(/tag can't change/);
+    expect(() => updateConsignor(ws, id, { name: "Jordan B." })).not.toThrow();
+  });
+
+  it("m5: a new rule can't re-price a closed sale whose ORDER date is later than the period end", () => {
+    let ws = load(createWorkspace(), file(sale("T1", "A1", "Card [JD]", "2026-11-12", "2026-11-04", 10000, 800, 320))).workspace;
+    ws = addConsignor(ws, JD60);
+    const id = ws.consignors[0]!.id;
+    ws = closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-30T00:00:00Z" });
+    expect(() => changeRule(ws, id, { rule: { consignorBps: 9000, base: "after_fees" }, effectiveFrom: "2026-11-09" })).toThrow(/ordered on 2026-11-12/);
+    expect(() => changeRule(ws, id, { rule: { consignorBps: 9000, base: "after_fees" }, effectiveFrom: "2026-11-13" })).not.toThrow();
+  });
+
+  it("m7: a refund on a multi-item order needs an explicit acknowledgement to close", () => {
+    let ws = load(createWorkspace(), file(
+      sale("T1", "A1", "Own pack", "2026-11-03", "2026-11-04", 2000, 160, 88),
+      sale("T2", "A1", "Card [JD]", "2026-11-03", "2026-11-04", 10000, 800, 320),
+      adj("R1", "Order Refund", "A1", "2026-11-05", -500),
+    )).workspace;
+    ws = addConsignor(ws, JD60);
+    const id = ws.consignors[0]!.id;
+    expect(statementsFor(ws, computeLedger(ws), id).draft.blockers.map((b) => b.code)).toEqual(["refund_allocation"]);
+    expect(() => closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-30T00:00:00Z" })).toThrow(StatementBlockedError);
+    ws = closeConsignorStatement(ws, id, "2026-11-08", { now: "2026-11-30T00:00:00Z", acknowledgeWarnings: true });
+    expect(ws.settlements![0]!.acknowledgements[0]).toMatch(/first item/);
+  });
+});

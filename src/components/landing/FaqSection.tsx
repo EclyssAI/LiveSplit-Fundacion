@@ -21,11 +21,11 @@ const FAQ: { id?: string; q: string; a: string }[] = [
   },
   {
     q: "Does it pay my consignors?",
-    a: "No. It tells you what each consignor is owed and keeps the balance. You pay them the way you already do.",
+    a: "No. It tells you what each consignor is owed and keeps the balance. You pay them the way you already do, then record the payment against their statement.",
   },
   {
     q: "What happens when a refund comes after I've paid a consignor?",
-    a: "The refund is matched to the original order. Their share of it comes off their balance, which can go negative and carries forward.",
+    a: "The refund is matched to the original order and uses that sale's split. The week you closed doesn't change: their share of the refund goes on the next statement, and a negative balance carries forward.",
   },
   {
     q: "Is this tax or accounting advice?",

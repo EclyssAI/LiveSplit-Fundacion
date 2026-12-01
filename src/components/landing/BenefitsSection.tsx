@@ -36,7 +36,7 @@ export function BenefitsSection() {
     },
     {
       title: "Late refunds handled.",
-      body: "A refund that lands in a later week attaches to the original sale and comes off that consignor's balance.",
+      body: "A refund that lands in a later week attaches to the original sale and goes on that consignor's next statement. Closed weeks don't change.",
       proof: late ? (
         <span className="flex flex-wrap items-center gap-2">
           <Pill kind="clawback">Late refund</Pill>

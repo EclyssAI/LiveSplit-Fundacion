@@ -25,7 +25,7 @@ import {
   type Workspace,
 } from "./types";
 
-export type BlockerCode = "missing_cost" | "estimated_fees" | "undated" | "unknown_status";
+export type BlockerCode = "missing_cost" | "estimated_fees" | "undated" | "unknown_status" | "no_rule_in_force" | "refund_allocation";
 
 export interface StatementBlocker {
   code: BlockerCode;
@@ -65,6 +65,8 @@ export interface ClosedStatementView extends ClosedSettlement {
   remaining: Cents;
   /** recomputed now − snapshot − corrections already closed; becomes a correction in the draft when ≠ 0 */
   pendingCorrection: Cents;
+  /** when a later statement is closed, an unpaid balance is carried into it (pay against that one) */
+  carriedTo: number | null;
 }
 
 export interface ConsignorStatements {
@@ -138,7 +140,9 @@ export function consignorEntries(ledger: Ledger, consignor: Consignor): Settleme
       out.push({
         ...common,
         kind: a.adjustment.amount < 0 ? "refund" : "refund_reversal",
-        date: a.adjustment.date ?? r.line.date ?? null,
+        // Audit V2-m3: an undated refund stays undated (open statement), never back-dated into a closed one.
+        date: a.adjustment.date ?? null,
+        adjustmentId: a.adjustment.id,
         transactionId: a.adjustment.transactionId ?? null,
         splitBase: now.base,
         amount: delta,
@@ -189,6 +193,14 @@ function sum(entries: readonly SettlementEntry[]): Cents {
 function blockersFor(ledger: Ledger, consignor: Consignor, lineIds: Set<string>): StatementBlocker[] {
   const out: StatementBlocker[] = [];
   const byId = new Map<string, LineResult>(ledger.lines.map((r) => [r.line.id, r]));
+  const itemsPerOrder = new Map<string, number>();
+  for (const r of ledger.lines) if (!r.excluded) itemsPerOrder.set(r.line.orderId, (itemsPerOrder.get(r.line.orderId) ?? 0) + 1);
+  const multiItemRefundOrders = new Set<string>();
+  for (const a of ledger.adjustments) {
+    if (a.adjustment.kind === "refund" && a.adjustment.orderId && (itemsPerOrder.get(a.adjustment.orderId) ?? 0) > 1) {
+      multiItemRefundOrders.add(a.adjustment.orderId);
+    }
+  }
   for (const id of lineIds) {
     const r = byId.get(id);
     if (!r) continue;
@@ -215,6 +227,26 @@ function blockersFor(ledger: Ledger, consignor: Consignor, lineIds: Set<string>)
     }
     if (r.line.status === "unknown") {
       out.push({ ...base, code: "unknown_status", acknowledgeable: false, message: `"${r.line.title}" has a status we don't recognise (${r.line.rawStatus ?? "blank"}). Check it before paying.` });
+    }
+    // Audit V2-m2: a sale ordered before the first rule version has no agreement in force.
+    const day = r.line.placedDate ?? r.line.date;
+    const first = [...consignor.rules].map((x) => x.effectiveFrom).sort()[0];
+    if (day && first && day < first) {
+      out.push({
+        ...base,
+        code: "no_rule_in_force",
+        acknowledgeable: false,
+        message: `"${r.line.title}" was ordered on ${day}, before ${consignor.name}'s first split rule starts (${first}). Add a rule that covers it or assign the item to yourself.`,
+      });
+    }
+    // Audit V2-m7: refunds attach to the first item of an order; with several items that may be the wrong one.
+    if (multiItemRefundOrders.has(r.line.orderId)) {
+      out.push({
+        ...base,
+        code: "refund_allocation",
+        acknowledgeable: true,
+        message: `Order ${r.line.orderId} has several items and a refund; LiveSplit applies the refund to the first item. Confirm that's right for "${r.line.title}".`,
+      });
     }
   }
   return out;
@@ -310,11 +342,16 @@ export function statementsFor(ws: Workspace, ledger: Ledger, consignorId: string
   }
 
   const paidAgainst = (id: string) => ws.payouts.filter((p) => p.settlementId === id).reduce((a, p) => a + p.amount, 0);
-  const closedViews: ClosedStatementView[] = closed.map((s) => {
+  // Audit V2-M1: a closing balance is cumulative (it includes what earlier statements left unpaid).
+  // Once a later statement is closed, an earlier statement's unpaid part is CARRIED into it, so only the
+  // latest closed statement can show an amount still to pay — otherwise the same money is "due" twice.
+  const closedViews: ClosedStatementView[] = closed.map((s, i) => {
     const paid = paidAgainst(s.id);
     const due = s.closingBalance;
+    const carriedTo = i < closed.length - 1 ? closed[i + 1]!.number : null;
     const status: ClosedStatementView["status"] = due <= 0 || paid >= due ? "PAID" : paid > 0 ? "PARTIALLY_PAID" : "CLOSED";
-    return { ...s, status, paid, remaining: Math.max(0, due - paid), pendingCorrection: pending.get(s.id) ?? 0 };
+    const remaining = carriedTo !== null ? 0 : Math.max(0, due - paid);
+    return { ...s, status, paid, remaining, carriedTo: status === "PAID" ? null : carriedTo, pendingCorrection: pending.get(s.id) ?? 0 };
   });
 
   return {
@@ -347,15 +384,21 @@ export function closeStatement(
   ledger: Ledger,
   consignorId: string,
   periodEnd: string,
-  opts: { now?: string; acknowledgeEstimatedFees?: boolean; id?: string } = {},
+  opts: { now?: string; acknowledgeEstimatedFees?: boolean; acknowledgeWarnings?: boolean; id?: string } = {},
 ): Workspace {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(periodEnd)) throw new Error("Period end must be YYYY-MM-DD.");
   const { draft, consignor } = statementsFor(ws, ledger, consignorId, periodEnd);
   if (draft.periodStart && periodEnd < draft.periodStart) throw new Error(`The statement can't end before it starts (${draft.periodStart}).`);
+  // Audit V2-m1: never close into the future (it would lock rules and turn new sales into lump corrections).
+  const today = (opts.now ?? new Date().toISOString()).slice(0, 10);
+  const lastData = [...draft.entries.map((e) => e.date), ...draft.payouts.map((p) => p.date)].filter((d): d is string => !!d).sort().at(-1);
+  const limit = lastData && lastData > today ? lastData : today;
+  if (periodEnd > limit) throw new Error(`A statement can't be closed past ${limit} (the latest data or today).`);
   if (!draft.entries.length && !draft.payouts.length) throw new Error("There is nothing to close in this period.");
   const hard = draft.blockers.filter((b) => !b.acknowledgeable);
   const soft = draft.blockers.filter((b) => b.acknowledgeable);
-  if (hard.length || (soft.length && !opts.acknowledgeEstimatedFees)) throw new StatementBlockedError(hard.length ? hard : soft);
+  const acknowledged = opts.acknowledgeEstimatedFees || opts.acknowledgeWarnings;
+  if (hard.length || (soft.length && !acknowledged)) throw new StatementBlockedError(hard.length ? hard : soft);
   const used = new Set(draft.entries.map((e) => e.ruleVersionId).filter((x): x is string => !!x));
   const snapshot: ClosedSettlement = {
     id: opts.id ?? `stm_${consignorId.slice(-6)}_${draft.number}_${Date.now().toString(36)}`,
@@ -370,7 +413,11 @@ export function closeStatement(
     payouts: draft.payouts.map((p) => ({ id: p.id, amount: p.amount, date: p.date })),
     closingBalance: draft.closingBalance,
     ruleVersions: consignor.rules.filter((v) => used.has(v.id)).map((v) => ({ ...v })),
-    acknowledgements: soft.length ? [`Estimated fees accepted for ${soft.length} item${soft.length === 1 ? "" : "s"} at close.`] : [],
+    acknowledgements: [...new Set(soft.map((b) => b.code))].map((code) => {
+      const nItems = soft.filter((b) => b.code === code).length;
+      const what = code === "estimated_fees" ? "Estimated fees accepted" : "Refund applied to the first item of a multi-item order accepted";
+      return `${what} for ${nItems} item${nItems === 1 ? "" : "s"} at close.`;
+    }),
   };
   return { ...ws, settlements: [...(ws.settlements ?? []), snapshot] };
 }

@@ -5,12 +5,13 @@ import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
 import { SELF_OWNER, statementToCsv, suggestConsignorTags, type SplitBase } from "@/core";
 import { AffixInput, Button, ButtonLink, Dialog, Field, Input, MoneyValue, Pill, Select, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
-import { actions, useWorkspace } from "@/lib/workspace-store";
+import { actions, statementsOf, useWorkspace } from "@/lib/workspace-store";
 import { EmptyState, PageHeader, PageSkeleton, Panel } from "./AppShell";
 import { downloadBlob, slug } from "./download";
 import { plural } from "./format";
 import { BalanceValue, BASE_OPTIONS, ruleShort } from "./shared";
 import { SplitEditor } from "./SplitEditor";
+import { LoopSummary } from "./statement-ui";
 
 function AddConsignorForm({ initialTag = "", focusOnMount = false }: { initialTag?: string; focusOnMount?: boolean }) {
   const toast = useToast();
@@ -160,7 +161,10 @@ function ConsignorsInner() {
         />
       ) : (
         <ul className="flex flex-col gap-4">
-          {ledger.consignors.map((c) => (
+          {ledger.consignors.map((c) => {
+            const st = statementsOf(workspace, ledger, c.consignor.id);
+            const closedThrough = st.closed[st.closed.length - 1]?.periodEnd ?? null;
+            return (
             <li key={c.consignor.id} data-testid="consignor-row" className="rounded-md border border-line bg-surface">
               <div className="grid gap-4 px-4 py-4 sm:px-6 md:grid-cols-[1fr_auto] md:items-start">
                 <div className="min-w-0">
@@ -175,6 +179,9 @@ function ConsignorsInner() {
                   <p className="mt-0.5 text-base text-ink-2">
                     {ruleShort(c.consignor)}, {plural(c.itemsSold, "item")} sold
                   </p>
+                  <div className="mt-2">
+                    <LoopSummary st={st} showNotFinal={c.linesMissingCost === 0} />
+                  </div>
                 </div>
                 <dl className="grid grid-cols-3 gap-x-6 gap-y-1 text-right md:min-w-[26rem]">
                   <div>
@@ -213,7 +220,7 @@ function ConsignorsInner() {
                 </dl>
               </div>
               <div className="border-t border-line px-4 py-4 sm:px-6">
-                <SplitEditor consignor={c.consignor} balance={c.balance} compact />
+                <SplitEditor consignor={c.consignor} balance={c.balance} compact closedThrough={closedThrough} />
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line px-4 py-3 sm:px-6">
                 <ButtonLink href={`/app/consignors/${c.consignor.id}`} variant="secondary" size="sm">
@@ -224,7 +231,8 @@ function ConsignorsInner() {
                 </Button>
               </div>
             </li>
-          ))}
+            );
+          })}
         </ul>
       )}
 

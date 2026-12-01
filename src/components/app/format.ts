@@ -50,3 +50,23 @@ export function splitLabel(consignorBps: number): string {
   const f = (v: number) => (Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, "").replace(/\.$/, ""));
   return `${f(c)}/${f(s)}`;
 }
+
+const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+
+/** "2026-11-15" → "Sun" (UTC day; Whatnot weeks are Monday–Sunday UTC). */
+export function weekdayOf(iso: string): string {
+  const p = parts(iso);
+  if (!p) return "";
+  return WEEKDAYS[new Date(Date.UTC(p[0], p[1] - 1, p[2])).getUTCDay()] ?? "";
+}
+
+/** Period from two ISO dates (either may be null): "Nov 9 – 15, 2026". */
+export function formatRange(start: string | null | undefined, end: string | null | undefined): string {
+  return formatPeriod([start, end]) ?? "No dates yet";
+}
+
+/** Rule start date for display: the engine's "from the beginning" sentinel reads as such. */
+export function formatEffective(iso: string, inSentence = false): string {
+  if (iso <= "2000-01-01") return inSentence ? "from the first sale" : "From the first sale";
+  return inSentence ? `from ${formatDate(iso)}` : formatDate(iso);
+}

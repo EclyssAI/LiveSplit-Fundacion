@@ -12,11 +12,11 @@ const STEPS = [
   },
   {
     title: "Split",
-    body: "Tag consignor items with [TAG] in the title, or assign them. Set each consignor's split once.",
+    body: "Tag consignor items with [TAG] in the title, or assign them. Set each split; a change starts on the date you pick and never rewrites a closed week.",
   },
   {
     title: "Report",
-    body: "See what you kept per show. Export every consignor statement as PDF or CSV.",
+    body: "Close each consignor's week, share the statement as PDF or CSV, and record what you paid. See what you kept per show.",
   },
 ] as const;
 
