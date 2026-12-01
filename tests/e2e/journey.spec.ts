@@ -63,19 +63,19 @@ test.describe("demo journey", () => {
       await page.goto("/app/import");
       await page.getByTestId("sample-week47").click();
       await expect(page.getByTestId("import-preview")).toBeVisible();
-      await expect(page.getByTestId("ignored-columns")).toContainText("BUYER_NAME");
+      await expect(page.getByTestId("ignored-columns")).toContainText("Buyer Name"); // official Title Case headers since V2
       await expect(page.getByTestId("dry-run-summary")).toContainText("already imported");
       await page.getByTestId("mapping-confirm").click();
       const result = page.getByTestId("import-result");
       await expect(result).toContainText("This week is already imported. 0 new rows added.");
-      await expect(result).toContainText(/Duplicates skipped\s*37/);
+      await expect(result).toContainText(/Duplicates skipped\s*38/); // V2 week-47 sample has 38 rows
     });
 
     await test.step("4. overview shows fees from file, refunds and a tie-out", async () => {
       await page.goto("/app");
       await expect(page.getByTestId("kpi-sold")).toHaveText("$5,388.00");
       await expect(page.getByTestId("kpi-fees")).toHaveText("−$631.74");
-      await expect(page.getByTestId("kpi-refunds")).toHaveText("−$68.57");
+      await expect(page.getByTestId("kpi-refunds")).toHaveText("−$60.57"); // V2: shipping refunds are seller-level adjustments
       await expect(page.getByTestId("kpi-consignors")).toHaveText("−$2,339.94");
       await expect(page.getByText("Fees from file", { exact: true })).toBeVisible();
       await expect(page.getByTestId("reconciliation-badge")).toContainText("Ties out to your report");
@@ -87,7 +87,8 @@ test.describe("demo journey", () => {
       const row = page.getByTestId("consignor-row").filter({ hasText: "Tasha K. (sample)" });
       const owed = row.getByTestId("consignor-owed");
       await expect(owed).toHaveText("$287.40");
-      await expect(row).toContainText("Applies to every imported sale, including weeks you’ve already paid.");
+      // V2: splits are versioned; the note says which sales a change applies to (handoff v2 §3).
+      await expect(row.getByTestId("split-applies")).toContainText("Closed statements don't change.");
       await row.getByTestId("split-percent").fill("75");
       await expect(owed).toHaveText("$359.25");
       await expect(row).toContainText("You keep 25%");
@@ -201,6 +202,145 @@ test.describe("demo journey", () => {
     await expect(form).toContainText("Enter a valid email address.");
     await expect(form).toContainText("Choose what you sell most.");
     await expect(form.getByTestId("interest-email")).toBeFocused();
+  });
+});
+
+test.describe("weekly settlement loop (v2)", () => {
+  test("closed + paid history, late refund on the draft, rule versions, close, partial payment, cost blockers, rejected format", async ({ page }, info) => {
+    test.setTimeout(120_000);
+    const p = info.project.name;
+    if (p === "mobile") await page.setViewportSize({ width: 390, height: 844 });
+    const v2shot = async (name: string) => {
+      const dismiss = page.getByRole("button", { name: "Dismiss notification" });
+      if (await dismiss.isVisible()) await dismiss.click(); // toasts are transient; keep the evidence readable
+      await page.waitForTimeout(450); // let tallies settle
+      await page.screenshot({ path: path.join(SHOTS, `v2-${p}-${name}.png`), animations: "disabled" });
+    };
+    const openConsignor = async (name: string) => {
+      await page.goto("/app/consignors");
+      await page.getByTestId("consignor-row").filter({ hasText: name }).getByRole("link", { name: "Open statement" }).click();
+      await expect(page.getByTestId("draft-statement")).toBeVisible();
+    };
+
+    await test.step("demo → overview shows each consignor's draft status", async () => {
+      await freshStart(page);
+      await page.goto("/app?demo=1");
+      await expect(page.getByTestId("kpi-sold")).toHaveText("$5,388.00");
+      await expect(page.getByTestId("overview-consignor").filter({ hasText: "Marcus" }).getByTestId("list-draft-status")).toHaveText("Draft");
+      await expect(page.getByTestId("awaiting-payment")).toContainText("Every closed statement is paid.");
+    });
+
+    await test.step("Marcus: statement #1 is CLOSED and PAID; draft #2 carries the week-47 late refund", async () => {
+      await openConsignor("Marcus");
+      const row = page.locator("[data-testid=history-row]:visible");
+      await expect(row).toHaveCount(1);
+      await expect(row).toHaveAttribute("data-status", "PAID");
+      await expect(row.getByTestId("history-status")).toHaveText("Paid");
+      const draft = page.getByTestId("draft-statement");
+      await expect(draft).toContainText("Statement #2");
+      await expect(draft.getByTestId("draft-status")).toHaveText("Draft");
+      const refund = draft.locator("[data-testid=entry-row][data-kind=refund]:visible");
+      await expect(refund).toHaveCount(1);
+      await expect(refund).toContainText("SYN-41013");
+      await expect(refund).toContainText("Refund");
+      await expect(refund.getByTestId("entry-amount")).toHaveText("−$39.28");
+      await expect(draft.getByTestId("draft-closing")).toHaveText("$1,209.81");
+      await expect(page.getByTestId("step-close")).toHaveAttribute("data-state", "current");
+      await v2shot("loop-marcus");
+      await row.getByTestId("history-open").click();
+      await expect(page.getByTestId("statement-detail")).toHaveAttribute("data-status", "PAID");
+      await expect(page.getByTestId("paid-note")).toContainText("Paid in full");
+    });
+
+    await test.step("Marcus → 'after fees and costs': NOT FINAL, close disabled; Set $0 on each blocker → close enabled", async () => {
+      await page.getByTestId("rule-base").selectOption("after_fees_and_costs");
+      await expect(page.getByTestId("rule-effective")).toHaveValue("2026-11-16");
+      await page.getByTestId("rule-save").click();
+      await expect(page.getByTestId("rule-version")).toHaveCount(2);
+      const draft = page.getByTestId("draft-statement");
+      await expect(draft.getByTestId("draft-status")).toHaveAttribute("data-status", "NEEDS_REVIEW");
+      await expect(draft.getByTestId("draft-not-final")).toBeVisible();
+      const close = page.getByTestId("close-statement");
+      await expect(close).toHaveAttribute("aria-disabled", "true");
+      await expect(page.getByTestId("close-reasons")).toContainText("need a cost before this week can close");
+      const blockers = page.locator("[data-testid=blocker][data-code=missing_cost]");
+      const n = await blockers.count();
+      expect(n).toBeGreaterThan(0);
+      await page.getByTestId("draft-blockers").scrollIntoViewIfNeeded();
+      await v2shot("draft-blocked");
+      for (let i = n; i > 0; i--) {
+        await blockers.first().getByTestId("blocker-set-zero").click();
+        await expect(blockers).toHaveCount(i - 1);
+      }
+      if (await page.getByTestId("ack-estimated").isVisible()) await page.getByTestId("ack-estimated").check();
+      await expect(close).not.toHaveAttribute("aria-disabled", "true");
+    });
+
+    await test.step("Tasha: new split version from the draft start is listed", async () => {
+      await openConsignor("Tasha");
+      await expect(page.getByTestId("rule-effective")).toHaveValue("2026-11-09");
+      await page.getByTestId("rule-percent").fill("65");
+      await page.getByTestId("rule-note").fill("New agreement (sample)");
+      await page.getByTestId("rule-save").click();
+      const versions = page.getByTestId("rule-version");
+      await expect(versions).toHaveCount(2);
+      await expect(versions.first()).toContainText("65%");
+      await expect(versions.first()).toContainText("Nov 9, 2026");
+      await expect(versions.first()).toContainText("New agreement (sample)");
+      await page.getByTestId("rule-versions").scrollIntoViewIfNeeded();
+      await v2shot("rule-history");
+    });
+
+    await test.step("Tasha: close statement #1 through Nov 15 → CLOSED in history → partial payment → PARTIALLY PAID", async () => {
+      await page.getByTestId("draft-period-end").selectOption("2026-11-15");
+      const close = page.getByTestId("close-statement");
+      await expect(close).toHaveText("Close statement #1 through Nov 15, 2026");
+      await close.click();
+      await expect(page.getByRole("dialog", { name: "Close statement #1 through Nov 15, 2026?" })).toContainText(
+        "Closed statements never change; later changes appear as corrections",
+      );
+      await page.getByTestId("close-confirm").click();
+      const row = page.locator("[data-testid=history-row]:visible");
+      await expect(row).toHaveCount(1);
+      await expect(row).toHaveAttribute("data-status", "CLOSED");
+      const detail = page.getByTestId("statement-detail");
+      await expect(detail.getByTestId("detail-status")).toHaveText("Closed");
+      await expect(page.getByTestId("draft-statement")).toContainText("Statement #2");
+      const amount = page.getByTestId("statement-pay-amount");
+      await expect(amount).not.toHaveValue("");
+      await amount.fill("10");
+      await page.getByTestId("statement-pay-submit").click();
+      await expect(detail).toHaveAttribute("data-status", "PARTIALLY_PAID");
+      await expect(row).toHaveAttribute("data-status", "PARTIALLY_PAID");
+      await expect(row.getByTestId("history-status")).toHaveText("Partially paid");
+      await page.getByTestId("statement-history").evaluate((el) => el.scrollIntoView({ block: "start" }));
+      await v2shot("closed-partial");
+      const [csv] = await Promise.all([page.waitForEvent("download"), page.getByTestId("share-csv").click()]);
+      expect(csv.suggestedFilename()).toBe("statement-1-tasha-k-sample.csv");
+      expect((await downloadText(csv)).toString("utf8")).toContain("CLOSING BALANCE");
+      await page.goto("/app");
+      await expect(page.getByTestId("awaiting-payment")).toContainText("Tasha K. (sample), statement #1");
+      await expect(page.getByTestId("overview-consignor").filter({ hasText: "Tasha" }).getByTestId("list-awaiting")).toContainText("#1 awaiting payment");
+      await page.getByTestId("awaiting-payment").scrollIntoViewIfNeeded();
+      await v2shot("overview");
+    });
+
+    await test.step("import the Ledger export → rejected with its reason, confirm disabled", async () => {
+      await page.goto("/app/import");
+      await page.getByTestId("sample-ledger").click();
+      await expect(page.getByTestId("detected-format")).toContainText("Whatnot Ledger / Transactions export");
+      await expect(page.getByTestId("format-rejected")).toContainText("only has net amounts");
+      await expect(page.getByTestId("mapping-confirm")).toHaveAttribute("aria-disabled", "true");
+      await v2shot("import-rejected");
+    });
+
+    await test.step("edge-case week 48: dry run shows duplicates and the segregated CAD row", async () => {
+      await page.getByRole("button", { name: "Choose another file" }).click();
+      await page.getByTestId("sample-w48").click();
+      await expect(page.getByTestId("detected-format")).toContainText("Whatnot Weekly Orders Report");
+      await expect(page.getByTestId("dry-run-facts")).toContainText(/Duplicates skipped\s*1/);
+      await expect(page.getByTestId("segregated-currencies")).toContainText("1 row in CAD");
+    });
   });
 });
 

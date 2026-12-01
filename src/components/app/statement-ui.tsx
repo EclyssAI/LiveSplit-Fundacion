@@ -4,9 +4,10 @@
  * draft and by closed snapshots, and the plain-text summary for sharing. Display only: every amount
  * comes from the engine (StatementView / DraftStatement / ClosedStatementView).
  */
-import { BASE_LABELS, bpsToPercentString, type ClosedStatementView, type ConsignorStatements, type EntryKind, type SettlementEntry, type SettlementStatus, type StatementView } from "@/core";
+import { bpsToPercentString, type ClosedStatementView, type ConsignorStatements, type EntryKind, type SettlementEntry, type SettlementStatus, type StatementView } from "@/core";
 import { cn, displayMoney, MoneyValue, Pill, type PillKind } from "@/components/ui";
 import { formatDate, formatRange, plural } from "./format";
+import { BASE_SHORT } from "./shared";
 
 export const STATUS_WORD: Record<SettlementStatus, string> = {
   DRAFT: "Draft",
@@ -67,10 +68,10 @@ export function EntryKindPill({ kind }: { kind: EntryKind }) {
   );
 }
 
-/** "70% after fees" — rule as printed on an entry. */
+/** "70% after fees" — rule as printed on an entry (full wording is on the statement's rule list). */
 export function entryRule(e: SettlementEntry): string {
   if (e.consignorBps === null || !e.base) return "";
-  return `${bpsToPercentString(e.consignorBps)} of ${BASE_LABELS[e.base].toLowerCase()}`;
+  return `${bpsToPercentString(e.consignorBps)} ${BASE_SHORT[e.base]}`;
 }
 
 function CorrectionLink({ e, numberOf, onOpen }: { e: SettlementEntry; numberOf: (id: string) => number | null; onOpen?: (n: number) => void }) {

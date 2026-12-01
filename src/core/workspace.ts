@@ -345,7 +345,7 @@ export function closeConsignorStatement(
   ws: Workspace,
   consignorId: string,
   periodEnd: string,
-  opts: { now?: string; acknowledgeEstimatedFees?: boolean; id?: string } = {},
+  opts: { now?: string; acknowledgeEstimatedFees?: boolean; acknowledgeWarnings?: boolean; id?: string } = {},
 ): Workspace {
   return closeStatement(ws, computeLedger(ws), consignorId, periodEnd, opts);
 }

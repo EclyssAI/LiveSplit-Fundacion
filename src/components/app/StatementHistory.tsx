@@ -56,7 +56,9 @@ function RecordPayment({ st, c }: { st: ConsignorStatements; c: ClosedStatementV
 
   return (
     <form onSubmit={submit} aria-label={`Record a payment for statement #${c.number}`} className="flex flex-col gap-3">
-      <p className="text-base text-ink-2">Record what you paid {first}. We don&rsquo;t move money; we keep the record and update the balance.</p>
+      <p className="text-base text-ink-2">
+        Record what you paid {first.replace(/\.$/, "")}. We don&rsquo;t move money; we keep the record and update the balance.
+      </p>
       <div className="grid gap-4 sm:grid-cols-[10rem_11rem_1fr_auto] sm:items-start">
         <Field label="Amount" error={error} help={c.remaining > 0 ? `${displayMoney(c.remaining)} still to pay` : undefined}>
           {(ids) => <AffixInput {...ids} prefix="$" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0.00" data-testid="statement-pay-amount" />}
@@ -136,7 +138,7 @@ function StatementDetail({ st, number, numberOf, onOpen }: { st: ConsignorStatem
         </div>
         <div className={cn("flex min-w-[14rem] flex-col justify-center gap-0.5 border-t border-ink px-4 py-4 sm:px-6 md:border-l md:border-t-0", c.remaining > 0 ? "bg-consignor-soft" : "bg-sunken")}>
           <p className="text-sm type-label text-ink-2">
-            {c.remaining > 0 ? "Still to pay" : carriedTo(c) !== null ? `Carried to #${carriedTo(c)}` : c.closingBalance < 0 ? "Overpaid" : "Paid in full"}
+            {c.remaining > 0 ? "Still to pay" : carriedTo(c) !== null ? `Balance carried to #${carriedTo(c)}` : c.closingBalance < 0 ? "Overpaid" : "Paid in full"}
           </p>
           <MoneyValue cents={c.remaining > 0 ? c.remaining : carriedTo(c) !== null || c.closingBalance < 0 ? c.closingBalance : c.paid} tone="consignor" size="xl" data-testid="detail-remaining" />
         </div>
@@ -219,7 +221,7 @@ function StatementDetail({ st, number, numberOf, onOpen }: { st: ConsignorStatem
           </h4>
           {carriedTo(c) !== null ? (
             <p className="text-base text-ink-2" data-testid="carried-note">
-              The unpaid part of this statement is included in statement #{carriedTo(c)}&rsquo;s balance. Record payments there so nothing is counted twice.
+              Balance carried to #{carriedTo(c)}. Its unpaid part is included in statement #{carriedTo(c)}&rsquo;s closing balance; record payments there so nothing is counted twice.
             </p>
           ) : c.status === "PAID" ? (
             <p className="text-base text-ink-2" data-testid="paid-note">
@@ -283,7 +285,7 @@ export function StatementHistory({
                       <td className="px-3 py-2.5">
                         <span className="flex flex-wrap items-center gap-1.5">
                           <StatusPill status={c.status} testId="history-status" />
-                          {carriedTo(c) !== null ? <span className="text-sm text-ink-3">carried to #{carriedTo(c)}</span> : null}
+                          {carriedTo(c) !== null ? <span className="text-sm text-ink-3">Balance carried to #{carriedTo(c)}</span> : null}
                         </span>
                       </td>
                       <td className="px-3 py-2.5 text-right">
@@ -315,7 +317,7 @@ export function StatementHistory({
                     </div>
                     <span className="flex flex-col items-end gap-1">
                       <StatusPill status={c.status} testId="history-status" />
-                      {carriedTo(c) !== null ? <span className="text-sm text-ink-3">carried to #{carriedTo(c)}</span> : null}
+                      {carriedTo(c) !== null ? <span className="text-sm text-ink-3">Balance carried to #{carriedTo(c)}</span> : null}
                     </span>
                   </div>
                   <dl className="grid grid-cols-3 gap-2 text-right text-sm">

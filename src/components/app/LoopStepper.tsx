@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import type { ConsignorStatements } from "@/core";
-import { cn, displayMoney } from "@/components/ui";
+import { buttonClasses, cn, displayMoney } from "@/components/ui";
 import { formatDate, plural } from "./format";
 
 export type StepState = "done" | "current" | "todo";
@@ -99,6 +99,14 @@ function StepMark({ n, state }: { n: number; state: StepState }) {
   );
 }
 
+const ACTION: Record<StepKey, string> = {
+  import: "Import this week's report",
+  review: "Review what's missing",
+  close: "Go to close",
+  share: "Share the statement",
+  pay: "Record payment",
+};
+
 const STATE_WORD: Record<StepState, string> = { done: "done", current: "current step", todo: "not yet" };
 
 /**
@@ -123,6 +131,17 @@ export function LoopStepper({ steps, onGo }: { steps: LoopStep[]; onGo: (k: Step
           </span>
           <span className="text-sm text-ink-2">{current?.detail}</span>
         </p>
+        {current && current.state === "current" ? (
+          current.key === "import" ? (
+            <Link href="/app/import" className={cn(buttonClasses("primary", "md"), "w-full")} data-testid="loop-action">
+              {ACTION[current.key]}
+            </Link>
+          ) : (
+            <button type="button" onClick={() => onGo(current.key)} className={cn(buttonClasses("primary", "md"), "w-full")} data-testid="loop-action">
+              {ACTION[current.key]}
+            </button>
+          )
+        ) : null}
         <ol className="grid grid-cols-5 gap-1" aria-label="Progress">
           {steps.map((s) => (
             <li key={s.key} className={cn("h-1.5 rounded-full", s.state === "done" ? "bg-ink" : s.state === "current" ? "bg-ink/45" : "bg-line")}>

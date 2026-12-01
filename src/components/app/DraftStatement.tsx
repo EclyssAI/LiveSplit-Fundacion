@@ -42,14 +42,14 @@ function CostFix({ b }: { b: StatementBlocker }) {
       <label htmlFor={inputId} className="sr-only">
         Item cost for {b.title}
       </label>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-2">
         <AffixInput
           id={inputId}
           prefix="$"
           placeholder="Unknown"
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          className="h-9 w-32"
+          className="h-9 w-24 sm:w-32"
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? `${inputId}-err` : undefined}
           data-testid="blocker-cost-input"
@@ -75,7 +75,7 @@ export function ackLabel(soft: StatementBlocker[]): string {
   const fees = new Set(soft.filter((b) => b.code === "estimated_fees").map((b) => b.lineId)).size;
   const all = new Set(soft.map((b) => b.lineId)).size;
   if (fees === all) return `I accept estimated fees for ${plural(fees, "item")}.`;
-  return `I've checked ${all === 1 ? "this item" : `these ${all} items`} and accept ${all === 1 ? "it" : "them"} as shown${fees ? `, including estimated fees for ${plural(fees, "item")}` : ""}.`;
+  return `I've reviewed these warnings (${plural(all, "item")})${fees ? `, including estimated fees for ${plural(fees, "item")}` : ""}.`;
 }
 
 function Blockers({ hard, soft, ack, onAck }: { hard: StatementBlocker[]; soft: StatementBlocker[]; ack: boolean; onAck: (v: boolean) => void }) {
@@ -92,9 +92,9 @@ function Blockers({ hard, soft, ack, onAck }: { hard: StatementBlocker[]; soft: 
             <li key={`${b.code}-${b.lineId}`} data-testid="blocker" data-code={b.code} className="grid gap-3 border-l-[3px] border-l-warning px-4 py-3 md:grid-cols-[1fr_auto] md:items-center">
               <div className="min-w-0">
                 <p className="text-base text-ink">
-                  <span className="type-label">{b.title}</span> <span className="order-id text-sm text-ink-2">{b.orderId}</span>
+                  <span className="type-label">{b.title}</span> <span className="order-id whitespace-nowrap text-sm text-ink-2">{b.orderId}</span>
                 </p>
-                <p className="text-sm text-ink-2">{b.message}</p>
+                <p className="text-sm text-ink-2">{b.code === "missing_cost" ? "No cost yet. Unknown is not $0: enter what you paid, or set $0 if it cost nothing." : b.message}</p>
               </div>
               {b.code === "missing_cost" ? (
                 <CostFix b={b} />
@@ -176,7 +176,7 @@ export function DraftStatement({
     reasons.push(
       soft.every((b) => b.code === "estimated_fees")
         ? `Accept the estimated fees for ${plural(softItems, "item")} to close.`
-        : `Check and accept ${plural(softItems, "flagged item")} to close.`,
+        : `Review the warnings for ${plural(softItems, "item")} and tick the box to close.`,
     );
   const blocked = reasons.length > 0;
   const end = d.periodEnd;
@@ -309,7 +309,7 @@ export function DraftStatement({
                 ))}
               </ul>
             ) : (
-              <p className="text-ink-2">
+              <p className="hidden text-ink-2 sm:block">
                 Closing balance <span className="type-figure text-ink">{displayMoney(d.closingBalance)}</span>. Closed statements don&rsquo;t change.
               </p>
             )}
@@ -324,7 +324,7 @@ export function DraftStatement({
               setCloseError(null);
               setConfirming(true);
             }}
-            className="w-full shrink-0 sm:w-auto"
+            className="h-auto min-h-10 w-full shrink-0 whitespace-normal py-2 text-center sm:w-auto"
           >
             Close statement #{d.number} through {endLabel}
           </Button>

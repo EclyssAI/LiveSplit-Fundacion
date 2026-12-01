@@ -265,7 +265,7 @@ export const actions = {
     return r;
   },
   /** Close the draft statement through periodEnd. Fails with the blocker list while data is missing. */
-  closeStatement: (consignorId: string, periodEnd: string, opts: { acknowledgeEstimatedFees?: boolean } = {}): Result => {
+  closeStatement: (consignorId: string, periodEnd: string, opts: { acknowledgeEstimatedFees?: boolean; acknowledgeWarnings?: boolean } = {}): Result => {
     try {
       ensureLoaded();
       setWorkspace(closeConsignorStatement(snapshot.workspace, consignorId, periodEnd, opts));
