@@ -18,6 +18,12 @@ Commercial launch NOT authorised. Not validated with real sellers or real files.
 | V6 | Codex: account login exists (`codex login`, device auth) but needs the owner live; recommended to run on owner's computer; frontend by Claude stand-in, no Codex participation claimed | handoffs/CODEX_HANDOFF.md |
 | V7 | Brand: ShowSplit recommended (owner decides; not legal clearance; no rebrand applied) | BRAND_SHORTLIST.md |
 
+## V2 outcome (2026-12-01)
+- Final audited weighted score ≈ 86.0/100 (target 90 not met). No open Critical/Major financial-integrity findings.
+- 119 unit tests, 14/14 Playwright (desktop + mobile), verify green. Cost R$0.
+- Status: PARTIAL — TECHNICALLY_READY_FOR_REAL_DATA_VALIDATION not formally reached; next step = 1 real anonymised file.
+- Codex still blocked (owner login needed); frontend by Claude stand-in. See docs/FINAL_REPORT_V2.md.
+
 ## Previous objective (V1)
 Deliver a locally runnable prototype + landing page for a Whatnot-seller profit & consignment
 tool. Target status: `PROTOTYPE_READY_FOR_OWNER_REVIEW`. Not production, not commercially validated.
