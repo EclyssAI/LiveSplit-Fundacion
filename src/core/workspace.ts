@@ -7,7 +7,7 @@ import { detectMapping, validateMapping, type MappingResult } from "./mapping";
 import { isCents, type Cents } from "./money";
 import { normalizeRows } from "./normalize";
 import { computeLedger } from "./engine";
-import { addDays, closeStatement, lastClosedEnd } from "./settlement";
+import { addDays, closeStatement, consignorEntries, entryKey, lastClosedEnd } from "./settlement";
 import {
   SELF_OWNER,
   type ColumnMapping,
@@ -138,6 +138,26 @@ export function removeImport(ws: Workspace, importId: string): Workspace {
   );
   if (locked) {
     throw new Error(`Rows from this file are part of closed statement #${locked.number}, so the file can't be removed. Closed statements never change.`);
+  }
+  // Re-audit V2 MJ-2: rows can also reach a closed period through a correction (imported after the close).
+  // Removing them would post a reversing correction, so any row dated inside a closed period locks the file.
+  if ((ws.settlements ?? []).length) {
+    const ledger = computeLedger(ws);
+    for (const c of ws.consignors) {
+      const end = lastClosedEnd(ws, c.id);
+      if (!end) continue;
+      const snapshotKeys = new Set((ws.settlements ?? []).filter((s) => s.consignorId === c.id).flatMap((s) => s.entries.map(entryKey)));
+      const hit = consignorEntries(ledger, c).find(
+        (e) =>
+          ((e.kind === "sale" && e.lineId && removed.has(e.lineId)) || (e.adjustmentId && removedAdj.has(e.adjustmentId))) &&
+          ((e.date !== null && e.date <= end) || snapshotKeys.has(entryKey(e))),
+      );
+      if (hit) {
+        throw new Error(
+          `Order ${hit.orderId ?? ""} from this file falls inside ${c.name}'s closed statements (through ${end}), so the file can't be removed. Closed statements never change.`,
+        );
+      }
+    }
   }
   return {
     ...ws,

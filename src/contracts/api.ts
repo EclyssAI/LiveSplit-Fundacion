@@ -43,7 +43,20 @@ export const eventRequestSchema = z.object({
   name: z.enum(EVENT_NAMES),
   /** anonymous random id generated in the browser; no personal data */
   sessionId: z.string().regex(/^[a-z0-9]{8,40}$/),
-  props: z.record(z.string().max(40), z.union([z.string().max(80), z.number(), z.boolean()])).optional(),
+  // No personal data: string props that look like an email address or a long number are refused.
+  props: z
+    .record(
+      z.string().max(40),
+      z.union([
+        z
+          .string()
+          .max(80)
+          .refine((v) => !/@|\d{7,}/.test(v), "no personal data in event props"),
+        z.number(),
+        z.boolean(),
+      ]),
+    )
+    .optional(),
 });
 export type EventRequest = z.infer<typeof eventRequestSchema>;
 

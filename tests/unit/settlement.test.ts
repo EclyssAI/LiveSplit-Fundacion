@@ -442,3 +442,26 @@ describe("re-audit V2 product M2/m9: NOT FINAL count follows each sale's own rul
     expect(shareCells).toEqual(["60%", "65%"]);
   });
 });
+
+describe("re-audit V2 tech MJ-1/MJ-2", () => {
+  it("MJ-1: an undated refund is posted once; after closing it never reappears; drafts always have an end date", () => {
+    let { ws, id } = closedAndPaid();
+    ws = load(ws, `Transaction Type,Order ID,Transaction Amount,Ledger Transaction ID,Post Coupon Price\nOrder Refund,A1,-10.00,R7,\n`).workspace;
+    let st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.draft.entries.map((e) => e.kind)).toEqual(["refund"]);
+    expect(st.draft.periodEnd).not.toBeNull();
+    ws = closeConsignorStatement(ws, id, st.draft.periodEnd!, { now: "2026-12-01T00:00:00Z" });
+    st = statementsFor(ws, computeLedger(ws), id);
+    expect(st.draft.entries).toEqual([]);
+    expect(st.closed.every((s) => s.pendingCorrection === 0)).toBe(true);
+  });
+
+  it("MJ-2: a file whose rows reached a closed period through a correction can't be removed", () => {
+    let { ws, id } = closedAndPaid(); // #1 closed through 2026-11-08
+    // late-imported sale dated INSIDE the closed period → correction on #2
+    const late = load(ws, file(sale("T9", "A9", "Card [JD]", "2026-11-05", "2026-11-06", 3000, 240, 117)));
+    ws = closeConsignorStatement(late.workspace, id, "2026-11-15", { now: "2026-12-01T00:00:00Z" });
+    expect(ws.settlements![1]!.entries.some((e) => e.kind === "correction")).toBe(true);
+    expect(() => removeImport(ws, late.batch.id)).toThrow(/closed statements/);
+  });
+});

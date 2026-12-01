@@ -44,8 +44,16 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
   return b.count <= limit;
 }
 
+/**
+ * Client key for rate limiting. Behind Vercel the platform sets `x-real-ip`/`x-vercel-forwarded-for`
+ * (not client-controlled); `x-forwarded-for` is only trusted when LIVESPLIT_TRUST_XFF=1 (local dev proxy).
+ * Without a trusted header every request shares one bucket — strict, never spoofable.
+ */
 export function clientKey(req: Request): string {
-  return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  const platform = req.headers.get("x-vercel-forwarded-for") ?? req.headers.get("x-real-ip");
+  if (platform) return platform.split(",")[0]!.trim();
+  if (process.env.LIVESPLIT_TRUST_XFF === "1") return req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "local";
+  return "local";
 }
 
 /**

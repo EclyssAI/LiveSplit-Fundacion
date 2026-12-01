@@ -186,6 +186,11 @@ function coveringIndex(closed: ClosedSettlement[], day: string): number {
   return -1;
 }
 
+/** Stable identity of an entry across recomputations (kind + sale line + source refund row). */
+export function entryKey(e: Pick<SettlementEntry, "kind" | "lineId" | "adjustmentId">): string {
+  return `${e.kind}|${e.lineId ?? ""}|${e.adjustmentId ?? ""}`;
+}
+
 function sum(entries: readonly SettlementEntry[]): Cents {
   return entries.reduce((a, e) => a + e.amount, 0);
 }
@@ -269,8 +274,14 @@ export function statementsFor(ws: Workspace, ledger: Ledger, consignorId: string
   }
   const currentByClosed = closed.map(() => [] as SettlementEntry[]);
   const open: SettlementEntry[] = [];
+  // Re-audit V2 MJ-1: an UNDATED entry belongs to the closed statement that already contains it (matched by
+  // kind + sale line + source row), so it isn't posted again on every later statement.
+  const undatedHome = new Map<string, number>();
+  closed.forEach((s, i) => {
+    for (const e of s.entries) if (!e.date && e.kind !== "correction") undatedHome.set(entryKey(e), i);
+  });
   for (const e of entries) {
-    const i = e.date ? coveringIndex(closed, e.date) : -1;
+    const i = e.date ? coveringIndex(closed, e.date) : (undatedHome.get(entryKey(e)) ?? -1);
     if (i >= 0) currentByClosed[i]!.push(e);
     else open.push(e);
   }
@@ -315,7 +326,9 @@ export function statementsFor(ws: Workspace, ledger: Ledger, consignorId: string
   const last = closed[closed.length - 1];
   const dated = open.filter((e) => e.date).map((e) => e.date!).sort();
   const periodStart = last ? addDays(last.periodEnd, 1) : (dated[0] ?? null);
-  const latest = dated[dated.length - 1] ?? null;
+  // Re-audit V2 MJ-1: a draft with only undated entries / corrections / payments still needs an end date.
+  const today = new Date().toISOString().slice(0, 10);
+  const latest = dated[dated.length - 1] ?? (periodStart && periodStart > today ? periodStart : today);
   const end = periodEnd && latest && periodEnd < latest ? periodEnd : latest;
   const inPeriod = open.filter((e) => !e.date || !end || e.date <= end);
   const laterEntries = open.length - inPeriod.length;
