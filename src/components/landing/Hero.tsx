@@ -23,9 +23,10 @@ export function Hero() {
             <DemoLink location="hero" testId="cta-demo">
               Try the live demo
             </DemoLink>
-            <PricingLink location="hero">Join the early-access list</PricingLink>
+            <PricingLink location="hero">Get early access — $9.99/month</PricingLink>
           </div>
-          <p className="mt-4 text-sm text-ink-3">No account. No extension. Your file is read in your browser.</p>
+          <p className="mt-4 text-sm text-ink-3">No account. No extension. Synthetic sample data.</p>
+          <p className="mt-1 text-sm text-ink-3" data-testid="compat-notice">Compatibility with real Whatnot files is still being validated.</p>
         </div>
         <div className="lg:col-span-7">
           <HeroDemo />

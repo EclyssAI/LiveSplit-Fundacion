@@ -1,4 +1,5 @@
 "use client";
+import { PUBLIC_DEMO } from "@/lib/brand";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
@@ -148,7 +149,9 @@ export function AppShell({ children }: { children: ReactNode }) {
               </Pill>
               <p className="hidden min-w-0 flex-1 sm:block">
                 You&rsquo;re looking at sample data. Nothing here is a real seller or consignor.
+                {PUBLIC_DEMO ? " Compatibility with real Whatnot files is still being validated." : null}
               </p>
+              {PUBLIC_DEMO ? null : (
               <button
                 type="button"
                 data-testid="banner-own-data"
@@ -157,6 +160,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               >
                 Use your own CSV
               </button>
+              )}
             </div>
           ) : null}
           {storageWarning ? (

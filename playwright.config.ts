@@ -14,7 +14,8 @@ export default defineConfig({
   retries: 0,
   reporter: [["list"]],
   use: {
-    baseURL: "http://localhost:3000",
+    // E2E_BASE_URL=https://<deployment> runs the same suite against a deployed URL (no local server).
+    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
     trace: "off",
     screenshot: "off",
     video: "off",
@@ -30,10 +31,14 @@ export default defineConfig({
       use: { ...devices["iPhone 13"], browserName: "chromium", defaultBrowserType: "chromium" },
     },
   ],
-  webServer: {
-    command: "npm run build && npm run start",
-    url: "http://localhost:3000",
-    reuseExistingServer: true,
-    timeout: 240_000,
-  },
+  webServer: process.env.E2E_BASE_URL
+    ? undefined
+    : {
+        command: "npm run build && npm run start",
+        url: "http://localhost:3000",
+        reuseExistingServer: true,
+        timeout: 240_000,
+        // Local runs exercise the early-access form; public builds keep it closed by default.
+        env: { NEXT_PUBLIC_LIVESPLIT_INTEREST_OPEN: "1", LIVESPLIT_INTEREST_OPEN: "1" },
+      },
 });

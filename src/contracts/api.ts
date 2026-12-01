@@ -7,15 +7,18 @@ import { z } from "zod";
 export const PLAN_INTEREST = ["monthly_9_99", "annual_99", "just_curious"] as const;
 export const SELLER_TYPES = ["cards_tcg", "sports_breaks", "vintage_clothing", "sneakers", "coins", "general", "other"] as const;
 
+/** Minimal early-access interest (no financial data, ever). */
 export const interestRequestSchema = z.object({
   email: z.email().max(254).transform((e) => e.toLowerCase()),
-  sellerType: z.enum(SELLER_TYPES),
-  consigns: z.enum(["yes", "no", "sometimes"]),
-  plan: z.enum(PLAN_INTEREST),
+  sellsOnWhatnot: z.enum(["yes", "planning", "no"]),
+  consignors: z.enum(["0", "1-3", "4-10", "10+"]),
+  wouldPay: z.enum(["yes", "maybe", "no"]),
+  volunteer: z.boolean(),
   /** honeypot: humans leave it empty; a filled value gets a fake success and nothing is stored */
   website: z.string().max(500).optional().default(""),
   source: z.string().max(60).optional(),
 });
+export const interestDeleteSchema = z.object({ email: z.email().max(254).transform((e) => e.toLowerCase()) });
 export type InterestRequest = z.input<typeof interestRequestSchema>;
 
 export type InterestResponse = { ok: true; position: number } | { ok: false; error: string };

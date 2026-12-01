@@ -8,7 +8,11 @@ import path from "node:path";
  */
 const DATA_DIR = process.env.LIVESPLIT_DATA_DIR ?? path.join(process.cwd(), ".data");
 
+/** On Vercel the filesystem is read-only/ephemeral: without approved durable storage nothing is stored. */
+export const STORAGE_AVAILABLE = !(process.env.VERCEL === "1" && !process.env.LIVESPLIT_DATA_DIR);
+
 export async function appendRecord(file: "interest" | "events", record: object): Promise<void> {
+  if (!STORAGE_AVAILABLE) return;
   await mkdir(DATA_DIR, { recursive: true });
   await appendFile(path.join(DATA_DIR, `${file}.jsonl`), JSON.stringify(record) + "\n", "utf8");
 }
@@ -95,4 +99,10 @@ export function checkJsonSameOrigin(req: Request): { ok: true } | { ok: false; s
     }
   }
   return { ok: true };
+}
+
+export async function rewriteRecords(file: "interest" | "events", records: object[]): Promise<void> {
+  const { writeFile } = await import("node:fs/promises");
+  await mkdir(DATA_DIR, { recursive: true });
+  await writeFile(path.join(DATA_DIR, `${file}.jsonl`), records.map((r) => JSON.stringify(r)).join("\n") + (records.length ? "\n" : ""), "utf8");
 }

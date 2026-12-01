@@ -1,98 +1,61 @@
 "use client";
 import { useState, type FormEvent } from "react";
-import { PLAN_INTEREST, SELLER_TYPES, type InterestRequest, type InterestResponse } from "@/contracts/api";
+import type { InterestRequest, InterestResponse } from "@/contracts/api";
 import { Button } from "@/components/ui/Button";
-import { Field, Input, Select } from "@/components/ui/Field";
+import { Field, Input } from "@/components/ui/Field";
 import { cn } from "@/components/ui/cn";
 import { getSource, track } from "@/lib/analytics";
-import { BRAND_NAME } from "@/lib/brand";
+import { BRAND_NAME, EARLY_ACCESS_CTA, INTEREST_OPEN, PRICE_NOTE } from "@/lib/brand";
 
-type SellerType = (typeof SELLER_TYPES)[number];
-type Plan = (typeof PLAN_INTEREST)[number];
-type Consigns = InterestRequest["consigns"];
-
-const SELLER_LABELS: Record<SellerType, string> = {
-  cards_tcg: "Cards and TCG (sports, Pokémon)",
-  sports_breaks: "Sports breaks",
-  vintage_clothing: "Vintage and clothing",
-  sneakers: "Sneakers",
-  coins: "Coins",
-  general: "General merchandise",
-  other: "Something else",
-};
-
-const CONSIGN_OPTIONS: { value: Consigns; label: string }[] = [
-  { value: "yes", label: "Yes" },
-  { value: "sometimes", label: "Sometimes" },
-  { value: "no", label: "No" },
-];
-
-const PLAN_LABELS: Record<Plan, string> = {
-  monthly_9_99: "$9.99 a month",
-  annual_99: "$99 a year",
-  just_curious: "Just curious for now",
-};
-
-type FieldName = "email" | "sellerType" | "consigns" | "plan";
-
+type Sells = InterestRequest["sellsOnWhatnot"];
+type Count = InterestRequest["consignors"];
+type Pay = InterestRequest["wouldPay"];
+type FieldKey = "email" | "sellsOnWhatnot" | "consignors" | "wouldPay";
 type Status =
   | { kind: "idle" }
   | { kind: "sending" }
-  | { kind: "error"; message: string; field: FieldName | null; errors?: Partial<Record<FieldName, string>> }
-  | { kind: "done"; email: string; position: number };
+  | { kind: "error"; message: string; field: FieldKey | null }
+  | { kind: "done"; email: string };
 
+/** Minimal early-access interest. Closed unless INTEREST_OPEN (durable storage + owner approval). */
 export function InterestForm() {
   const [email, setEmail] = useState("");
-  // No preselected answers: defaults would bias the intent data the validation plan relies on.
-  const [sellerType, setSellerType] = useState<SellerType | "">("");
-  const [consigns, setConsigns] = useState<Consigns | "">("");
-  const [plan, setPlan] = useState<Plan | "">("");
+  // No preselected answers: defaults would bias the intent data.
+  const [sells, setSells] = useState<Sells | "">("");
+  const [count, setCount] = useState<Count | "">("");
+  const [pay, setPay] = useState<Pay | "">("");
+  const [volunteer, setVolunteer] = useState(false);
   const [website, setWebsite] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
+
+  if (!INTEREST_OPEN) {
+    return (
+      <div data-testid="interest-closed" className="mt-5 space-y-2 text-base text-ink-2">
+        <p className="type-label text-ink">{EARLY_ACCESS_CTA}</p>
+        <p>{PRICE_NOTE}</p>
+        <p>The early-access list opens soon. We&apos;re not collecting emails on this demo yet, so there&apos;s nothing to sign up for today.</p>
+      </div>
+    );
+  }
 
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (status.kind === "sending") return;
-    track("pricing_cta_click", { location: "pricing_form", plan: plan || "none" });
-    // Validate every field at once, then move focus to the first one that needs attention.
-    const errors: Partial<Record<FieldName, string>> = {};
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) errors.email = "Enter a valid email address.";
-    if (!sellerType) errors.sellerType = "Choose what you sell most.";
-    if (!consigns) errors.consigns = "Tell us whether you sell for consignors.";
-    if (!plan) errors.plan = "Pick the plan you'd consider (or \"Just curious\").";
-    const first = (["email", "sellerType", "consigns", "plan"] as const).find((f) => errors[f]);
-    if (first || !sellerType || !consigns || !plan) {
-      setStatus({ kind: "error", field: first ?? null, message: (first && errors[first]) || "", errors });
-      const form = e.currentTarget;
-      requestAnimationFrame(() => form.querySelector<HTMLElement>(`[name="${first}"]`)?.focus());
-      return;
-    }
-
+    track("pricing_cta_click", { location: "pricing_form" });
+    if (!sells) return setStatus({ kind: "error", field: "sellsOnWhatnot", message: "Tell us whether you sell on Whatnot." });
+    if (!count) return setStatus({ kind: "error", field: "consignors", message: "Pick roughly how many consignors you sell for." });
+    if (!pay) return setStatus({ kind: "error", field: "wouldPay", message: "Tell us whether $9.99/month would work for you." });
     setStatus({ kind: "sending" });
-    const body: InterestRequest = { email: email.trim(), sellerType, consigns, plan, website, source: `landing:${getSource()}`.slice(0, 60) };
+    const body: InterestRequest = { email: email.trim(), sellsOnWhatnot: sells, consignors: count, wouldPay: pay, volunteer, website, source: `landing:${getSource()}`.slice(0, 60) };
     try {
-      const res = await fetch("/api/interest", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
+      const res = await fetch("/api/interest", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       const data = (await res.json().catch(() => null)) as InterestResponse | null;
       if (data && data.ok) {
-        track("interest_submitted", { plan, sellerType, consigns });
-        setStatus({ kind: "done", email: email.trim(), position: data.position });
-        return;
+        track("interest_submitted", { sells, consignors: count, would_pay: pay, volunteer });
+        return setStatus({ kind: "done", email: email.trim() });
       }
       const message = data && !data.ok ? data.error : `Something went wrong (HTTP ${res.status}). Try again.`;
-      const field = /email/i.test(message)
-        ? "email"
-        : /sellerType/.test(message)
-          ? "sellerType"
-          : /consigns/.test(message)
-            ? "consigns"
-            : /plan/.test(message)
-              ? "plan"
-              : null;
-      setStatus({ kind: "error", message, field });
+      setStatus({ kind: "error", message, field: /email/i.test(message) ? "email" : null });
     } catch {
       setStatus({ kind: "error", field: null, message: "Couldn't reach the server. Check your connection and try again." });
     }
@@ -103,113 +66,50 @@ export function InterestForm() {
       <div data-testid="interest-success" role="status" className="mt-5 rounded-sm bg-kept-soft p-5 text-kept">
         <p className="type-heading text-xl">You&apos;re on the list.</p>
         <p className="mt-1 text-base text-ink">
-          We&apos;ll email <strong className="font-[650] break-all">{status.email}</strong> once, when {BRAND_NAME} is
-          ready.
-          {status.position > 0 ? (
-            <>
-              {" "}
-              You&apos;re number <span className="tnum font-[650]">{status.position}</span> on the early-access list.
-            </>
-          ) : null}
+          We&apos;ll email <strong className="font-[650] break-all">{status.email}</strong> about {BRAND_NAME} early access. Nothing is charged.
         </p>
       </div>
     );
   }
 
   const err = status.kind === "error" ? status : null;
-  const fieldError = (f: FieldName) => err?.errors?.[f] ?? (err?.field === f ? err.message : null);
+  const fieldError = (f: FieldKey) => (err?.field === f ? err.message : null);
 
   return (
     <form data-testid="interest-form" noValidate onSubmit={onSubmit} className="mt-5 space-y-5">
-      <Field label="Email" required error={fieldError("email")} help="Only used to tell you when it's ready.">
+      <p className="text-sm text-ink-2">{PRICE_NOTE}</p>
+      <Field label="Email" required error={fieldError("email")} help="Only used to contact you about early access.">
         {(ids) => (
-          <Input
-            {...ids}
-            data-testid="interest-email"
-            type="email"
-            name="email"
-            autoComplete="email"
-            inputMode="email"
-            placeholder="name@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
+          <Input {...ids} data-testid="interest-email" type="email" name="email" autoComplete="email" inputMode="email" placeholder="name@example.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
         )}
       </Field>
-
-      <Field label="What do you sell most?" required error={fieldError("sellerType")}>
-        {(ids) => (
-          <Select
-            {...ids}
-            name="sellerType"
-            value={sellerType}
-            onChange={(e) => setSellerType(e.target.value as SellerType)}
-            required
-          >
-            <option value="" disabled>
-              Choose one…
-            </option>
-            {SELLER_TYPES.map((t) => (
-              <option key={t} value={t}>
-                {SELLER_LABELS[t]}
-              </option>
-            ))}
-          </Select>
-        )}
-      </Field>
-
-      <RadioRow
-        legend="Do you sell items for consignors?"
-        name="consigns"
-        options={CONSIGN_OPTIONS}
-        value={consigns}
-        onChange={setConsigns}
-        error={fieldError("consigns")}
-      />
-
-      <RadioRow
-        legend="Which plan would you consider?"
-        name="plan"
-        options={PLAN_INTEREST.map((p) => ({ value: p, label: PLAN_LABELS[p] }))}
-        value={plan}
-        onChange={setPlan}
-        error={fieldError("plan")}
-      />
-
-      {/* Honeypot: hidden from people and assistive tech; bots that fill it are ignored by the server. */}
+      <RadioRow legend="Do you sell on Whatnot?" name="sellsOnWhatnot" value={sells} onChange={setSells} error={fieldError("sellsOnWhatnot")}
+        options={[{ value: "yes", label: "Yes" }, { value: "planning", label: "Planning to" }, { value: "no", label: "No" }]} />
+      <RadioRow legend="Roughly how many consignors do you sell for?" name="consignors" value={count} onChange={setCount} error={fieldError("consignors")}
+        options={[{ value: "0", label: "None" }, { value: "1-3", label: "1–3" }, { value: "4-10", label: "4–10" }, { value: "10+", label: "More than 10" }]} />
+      <RadioRow legend="Would you use it at $9.99/month?" name="wouldPay" value={pay} onChange={setPay} error={fieldError("wouldPay")}
+        options={[{ value: "yes", label: "Yes" }, { value: "maybe", label: "Maybe" }, { value: "no", label: "No" }]} />
+      <label className="flex items-start gap-2 text-base text-ink">
+        <input type="checkbox" name="volunteer" checked={volunteer} onChange={(e) => setVolunteer(e.target.checked)} className="mt-1 size-4" data-testid="interest-volunteer" />
+        <span>I&apos;d help validate it with one anonymised weekly report (we&apos;ll send instructions; never upload real files here).</span>
+      </label>
       <div aria-hidden className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden">
         <label htmlFor="interest-website">Website</label>
-        <input
-          id="interest-website"
-          type="text"
-          name="website"
-          tabIndex={-1}
-          autoComplete="off"
-          value={website}
-          onChange={(e) => setWebsite(e.target.value)}
-        />
+        <input id="interest-website" type="text" name="website" tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
       </div>
-
-      {err && err.field === null && err.message ? (
+      {err && err.field === null ? (
         <p role="alert" className="flex items-start gap-1.5 text-sm text-negative">
           <ErrorIcon />
           <span>{err.message}</span>
         </p>
       ) : null}
-
       <div>
-        <Button
-          type="submit"
-          variant="primary"
-          data-testid="interest-submit"
-          loading={status.kind === "sending"}
-          loadingLabel="Joining…"
-          className="w-full sm:w-auto"
-        >
-          Join the early-access list
+        <Button type="submit" variant="primary" data-testid="interest-submit" loading={status.kind === "sending"} loadingLabel="Sending…" className="w-full sm:w-auto">
+          {EARLY_ACCESS_CTA}
         </Button>
-        <p className="mt-2 text-sm text-ink-3">No card required. We&apos;ll email you once when it&apos;s ready.</p>
+        <p className="mt-2 text-sm text-ink-3">
+          Privacy: we store only these answers, never share them, and delete them on request (reply to any email from us and we remove your answers). No financial files are collected here.
+        </p>
       </div>
     </form>
   );

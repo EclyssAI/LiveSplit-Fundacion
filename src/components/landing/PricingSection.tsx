@@ -88,7 +88,7 @@ export function PricingSection() {
               </ul>
             </div>
             <div className="border-t border-line p-6 sm:p-8">
-              <h3 className="type-heading text-xl">Join the early-access list. No card required.</h3>
+              <h3 className="type-heading text-xl">Get early access — $9.99/month. Planned price, nothing charged now.</h3>
               <InterestForm />
             </div>
           </div>

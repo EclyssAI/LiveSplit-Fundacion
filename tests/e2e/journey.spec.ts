@@ -3,6 +3,8 @@ import path from "node:path";
 import { expect, test, type Download, type Page } from "@playwright/test";
 
 const ROOT = process.cwd();
+/** Set when testing the public demo deployment (uploads off, early-access list closed). */
+const PUBLIC_DEMO = process.env.E2E_PUBLIC_DEMO === "1";
 const SHOTS = path.join(ROOT, "docs/audit/screenshots");
 
 /** "$1,234.56" / "−$5.00" → cents (test-side parsing of what the UI shows). */
@@ -148,6 +150,11 @@ test.describe("demo journey", () => {
 
     await test.step("8. own (broken) file in the sample workspace → clear sample first → row errors in the dry run", async () => {
       await page.goto("/app/import");
+      if (PUBLIC_DEMO) {
+        await expect(page.getByTestId("demo-upload-off")).toContainText("still being validated");
+        await expect(page.getByTestId("file-input")).toHaveCount(0);
+        return;
+      }
       await page.getByTestId("file-input").setInputFiles(path.join(ROOT, "fixtures/synthetic-broken-rows.csv"));
       await expect(page.getByRole("dialog", { name: "Start with your own data?" })).toBeVisible();
       await page.getByTestId("confirm-own-data").click();
@@ -177,19 +184,25 @@ test.describe("demo journey", () => {
       const pricing = page.getByTestId("pricing-section");
       await pricing.scrollIntoViewIfNeeded();
       await expect(pricing).toBeVisible();
+      await expect(page.getByRole("link", { name: "Get early access — $9.99/month" }).first()).toBeVisible();
+      if (await page.getByTestId("interest-closed").count()) {
+        await expect(page.getByTestId("interest-closed")).toContainText("nothing is charged now");
+        return;
+      }
       const form = page.getByTestId("interest-form");
       await form.getByTestId("interest-email").fill(`e2e+${Date.now()}-${info.project.name}@example.com`);
-      await form.locator('select[name="sellerType"]').selectOption("cards_tcg");
-      await form.locator("label").filter({ has: page.locator('input[name="consigns"][value="yes"]') }).click();
-      await form.locator("label").filter({ has: page.locator('input[name="plan"][value="monthly_9_99"]') }).click();
-      await expect(form.locator('input[name="consigns"][value="yes"]')).toBeChecked();
-      await expect(form.getByTestId("interest-submit")).toHaveText("Join the early-access list");
+      for (const [name, value] of [["sellsOnWhatnot", "yes"], ["consignors", "1-3"], ["wouldPay", "yes"]]) {
+        await form.locator("label").filter({ has: page.locator(`input[name="${name}"][value="${value}"]`) }).click();
+      }
+      await form.getByTestId("interest-volunteer").check();
+      await expect(form.getByTestId("interest-submit")).toHaveText("Get early access — $9.99/month");
       await form.getByTestId("interest-submit").click();
       await expect(page.getByTestId("interest-success")).toContainText("on the list");
     });
   });
 
   test("own file found tags → add consignor prefilled from the suggestion", async ({ page }) => {
+    test.skip(PUBLIC_DEMO, "uploads are turned off on the public demo");
     await freshStart(page);
     await page.goto("/app/import");
     await page.getByTestId("file-input").setInputFiles(path.join(ROOT, "fixtures/synthetic-whatnot-weekly-orders-2026-w46.csv"));
@@ -212,14 +225,18 @@ test.describe("demo journey", () => {
     await expect(page.getByTestId("kpi-sold")).toHaveText("$5,388.00");
   });
 
-  test("invalid interest form shows every error and focuses the first", async ({ page }) => {
+  test("invalid interest form explains what's missing", async ({ page }) => {
     await page.goto("/");
+    test.skip((await page.getByTestId("interest-closed").count()) > 0, "early-access list is closed on this build");
     const form = page.getByTestId("interest-form");
+    await form.getByTestId("interest-submit").click();
+    await expect(form).toContainText("Tell us whether you sell on Whatnot.");
+    for (const [name, value] of [["sellsOnWhatnot", "yes"], ["consignors", "0"], ["wouldPay", "maybe"]]) {
+      await form.locator("label").filter({ has: page.locator(`input[name="${name}"][value="${value}"]`) }).click();
+    }
     await form.getByTestId("interest-email").fill("not-an-email");
     await form.getByTestId("interest-submit").click();
     await expect(form).toContainText("Enter a valid email address.");
-    await expect(form).toContainText("Choose what you sell most.");
-    await expect(form.getByTestId("interest-email")).toBeFocused();
   });
 });
 

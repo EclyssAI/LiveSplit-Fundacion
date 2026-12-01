@@ -13,7 +13,7 @@ export function FinalCta() {
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <DemoLink location="final_cta">Try it with sample data</DemoLink>
-          <PricingLink location="final_cta">Join the early-access list</PricingLink>
+          <PricingLink location="final_cta">Get early access — $9.99/month</PricingLink>
         </div>
       </div>
     </section>

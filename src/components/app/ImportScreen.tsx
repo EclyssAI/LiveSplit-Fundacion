@@ -1,4 +1,5 @@
 "use client";
+import { DEMO_NOTICE, PUBLIC_DEMO } from "@/lib/brand";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 import {
@@ -470,12 +471,18 @@ export function ImportScreen() {
               setDrag(true);
             }}
             onDragLeave={() => setDrag(false)}
-            onDrop={onDrop}
+            onDrop={PUBLIC_DEMO ? (e) => e.preventDefault() : onDrop}
             className={cn(
               "flex min-h-44 flex-col items-center justify-center gap-3 rounded-sm px-6 py-8 text-center transition-colors duration-[var(--motion-fast)]",
               drag ? "border-2 border-solid border-ink bg-sunken shadow-drag" : "border-[1.5px] border-dashed border-line-strong bg-surface",
             )}
           >
+            {PUBLIC_DEMO ? (
+              <p className="max-w-prose text-base text-ink-2" data-testid="demo-upload-off">
+                {DEMO_NOTICE} Use the sample files below.
+              </p>
+            ) : (
+            <>
             <p className="type-heading text-lg text-ink">{drag ? "Release to read the file" : busy ? busy : "Drop your Whatnot weekly orders CSV"}</p>
             <p className="text-sm text-ink-3">One weekly file at a time, CSV up to 5 MB. From Excel or Sheets: File → Download → CSV.</p>
             <input
@@ -495,6 +502,8 @@ export function ImportScreen() {
             <Button variant="primary" onClick={() => inputRef.current?.click()} loading={!!busy} loadingLabel="Reading…">
               Choose file
             </Button>
+            </>
+            )}
             <div aria-live="polite" className="sr-only">
               {busy ?? ""}
             </div>
