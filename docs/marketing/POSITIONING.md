@@ -83,7 +83,7 @@ Traits: *exact* (cents, Order IDs), *plain-spoken* (seller words, not finance ja
 - **Headline:** One Whatnot report in. Every consignor statement out.
 - **Subhead:** Upload your Weekly Orders Report and get a statement for each consignor — every line tied to a Whatnot
   Order ID, your split printed on it, and late refunds taken off the next balance. Runs in your browser. No account to try.
-- **CTAs:** `Try the demo` (primary) · `Reserve founding price — no card` (secondary)
+- **CTAs:** `Try the demo` (primary) · `Join the early-access list — no card` (secondary; "founding price" removed until the owner decides its terms)
 - **Under the fold, small:** Independent tool, not affiliated with Whatnot, Inc. Not accounting or tax advice. Doesn't move money.
 
 ## 9. Objection handling

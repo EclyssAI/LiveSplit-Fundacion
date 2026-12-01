@@ -61,9 +61,16 @@ export function ledgerToCsv(ledger: Ledger, ownerName: (id: string) => string): 
   return toCsv(header, rows);
 }
 
+/** The rule version a consigned line was priced with (falls back to the current rule for legacy data). */
+function lineRule(cr: ConsignorResult, versionId: string | null): { consignorBps: number; base: SplitBase } {
+  return cr.consignor.rules.find((v) => v.id === versionId) ?? cr.consignor.rule;
+}
+
+/** All-weeks LEDGER for one consignor (not a statement — statements are the closed weekly periods). */
 export function statementToCsv(cr: ConsignorResult): string {
   const header = ["Order ID", "Date", "Show", "Item", "Status", "Sale price", "Refund", "Fees", "Item cost", "Split base", "Share %", "Owed"];
-  const rows: (string | { n: string })[][] = cr.lines.map((r) => [
+  const rows: (string | { n: string })[][] = [["LEDGER (ALL WEEKS)", "", "", "Not a statement: closed weekly statements are exported separately", "", "", "", "", "", "", "", ""]];
+  rows.push(...cr.lines.map((r) => [
     r.line.orderId,
     r.line.date ?? "",
     r.line.show ?? "",
@@ -72,11 +79,11 @@ export function statementToCsv(cr: ConsignorResult): string {
     n(r.gross),
     n(r.refund),
     n(r.fees.total),
-    r.cost === null ? (cr.consignor.rule.base === "after_fees_and_costs" ? "cost missing" : "") : n(r.cost),
+    r.cost === null ? (lineRule(cr, r.ruleVersionId).base === "after_fees_and_costs" ? "cost missing" : "") : n(r.cost),
     n(r.splitBase ?? 0),
-    bpsToPercentString(cr.consignor.rule.consignorBps),
+    bpsToPercentString(lineRule(cr, r.ruleVersionId).consignorBps),
     n(r.consignorShare),
-  ]);
+  ]));
   for (const p of cr.payouts) rows.push(["PAYOUT", p.date, "", p.note || "Payout recorded", "", "", "", "", "", "", "", n(-p.amount)]);
   if (cr.linesMissingCost > 0) {
     rows.push(["NOT FINAL", "", "", `${cr.linesMissingCost} items have no cost yet; amounts below assume $0 cost and are an upper bound`, "", "", "", "", "", "", "", ""]);
@@ -148,7 +155,15 @@ export async function statementToPdf(
 
   const summary: [string, string][] = [
     ["Items sold", String(cr.itemsSold)],
-    ["Split rule", `${bpsToPercentString(cr.consignor.rule.consignorBps)} of: ${BASE_LABELS[cr.consignor.rule.base]}`],
+    ...(() => {
+      const used = new Set(cr.lines.map((r) => r.ruleVersionId));
+      const versions = cr.consignor.rules.filter((v) => used.has(v.id));
+      const list = versions.length ? versions : [{ ...cr.consignor.rule, effectiveFrom: FIRST_RULE_DAY }];
+      return list.map((v): [string, string] => [
+        list.length > 1 ? `Split ${effectiveLabel(v.effectiveFrom)}` : "Split rule",
+        `${bpsToPercentString(v.consignorBps)} of: ${BASE_LABELS[v.base]}`,
+      ]);
+    })(),
     ["Total owed", formatMoney(cr.owed)],
     ...(cr.clawbacks > 0 ? ([["Late refunds", `-${formatMoney(cr.clawbacks)} (already taken off total owed)`]] as [string, string][]) : []),
     ["Already paid", formatMoney(cr.paid)],
@@ -233,6 +248,12 @@ export async function statementToPdf(
 
 /* ---------------- period statements (settlement lifecycle) ---------------- */
 
+/** Rule versions that apply from the very beginning are stored with a sentinel date; never print it. */
+export const FIRST_RULE_DAY = "2000-01-01";
+export function effectiveLabel(day: string): string {
+  return day <= FIRST_RULE_DAY ? "from the first sale" : `from ${day}`;
+}
+
 const KIND_LABEL: Record<SettlementEntry["kind"], string> = {
   sale: "Sale",
   refund: "Refund",
@@ -273,7 +294,9 @@ export function statementViewToCsv(v: StatementView): string {
   for (const p of v.payouts) rows.push(["PAYMENT", p.date, "", "", p.note || "Payment recorded", "", "", n(-p.amount), ""]);
   rows.push(["CLOSING BALANCE", "", "", "", v.closingBalance < 0 ? "Overpaid: deduct from next payout" : "Owed to consignor", "", "", n(v.closingBalance), ""]);
   if (v.paidAfterClose) rows.push(["PAID AGAINST THIS STATEMENT", "", "", "", "", "", "", n(v.paidAfterClose), ""]);
-  for (const r of v.ruleVersions) rows.push(["RULE VERSION", r.effectiveFrom, "", r.id, ruleText(r), "", "", "", r.note]);
+  if (v.carriedTo) rows.push(["CARRIED FORWARD", "", "", "", `Unpaid balance carried into statement #${v.carriedTo}`, "", "", "", ""]);
+  else if (v.closedAt && v.remaining > 0) rows.push(["STILL TO PAY", "", "", "", "", "", "", n(v.remaining), ""]);
+  for (const r of v.ruleVersions) rows.push(["RULE VERSION", effectiveLabel(r.effectiveFrom), "", r.id, ruleText(r), "", "", "", r.note]);
   for (const a of v.acknowledgements) rows.push(["ACKNOWLEDGED", "", "", "", a, "", "", "", ""]);
   return toCsv(header, rows);
 }
@@ -335,7 +358,7 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
     y -= 6;
   }
   for (const r of v.ruleVersions) {
-    text(fit(`Rule from ${r.effectiveFrom}: ${ruleText(r)}${r.note ? ` (${r.note})` : ""}`, 516, 9), left, 9, font, muted);
+    text(fit(`Rule ${effectiveLabel(r.effectiveFrom)}: ${ruleText(r)}${r.note ? ` (${r.note})` : ""}`, 516, 9), left, 9, font, muted);
     y -= 12;
   }
   y -= 8;
@@ -382,6 +405,11 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
   for (const p of v.payouts) line(`Payment ${p.date}${p.note ? ` (${fit(p.note, 80)})` : ""}`, -p.amount);
   line(v.closingBalance < 0 ? "Overpaid (deduct from next payout)" : "Closing balance owed", v.closingBalance, true);
   if (v.paidAfterClose) line("Paid against this statement", v.paidAfterClose);
+  if (v.carriedTo) {
+    ensure(14);
+    text(`Unpaid balance carried into statement #${v.carriedTo}.`, left + 300, 9, font, muted);
+    y -= 14;
+  } else if (v.closedAt && v.remaining > 0) line("Still to pay", v.remaining, true);
   for (const a of v.acknowledgements) {
     ensure(12);
     text(fit(`Acknowledged at close: ${a}`, 516, 8), left, 8, font, muted);

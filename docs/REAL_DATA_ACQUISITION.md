@@ -147,10 +147,10 @@ run  [ ] seller report sent  [ ] survey sent  [ ] deleted + seller told  [ ] for
 
 ## 6. No-call purchase-intent demo
 **Self-serve flow, 60–90 seconds** (needs a public URL, owner decision; today the prototype runs locally):
-landing `/` (hero "One Whatnot report in. Every consignor statement out.") → "Try the demo with sample data" → sample
+landing `/` (hero "One Whatnot report in. Every consignor statement out.") → "Try the live demo" → sample
 loads → consignor statement with running balance and Order IDs → "Join the early-access list" (Hero/FinalCta/PricingSection).
 Read it with the existing events: `landing_view` → `cta_demo_click` → `demo_started` → `statement_viewed` →
-`interest_submitted`, with `?src=validation_<community>` on any link shared.
+`interest_submitted`, with `?src=validation_<community>` on any link shared (implemented: `getSource()` in src/lib/analytics.ts keeps it for the tab and attaches it as `src` to every event and as the early-access form `source`; the loop signals `statement_closed` and `payment_recorded` are also tracked).
 
 **3-question async survey** (sent by email only after the seller has seen statements built from their own file):
 1. Did these statements match what you would have paid each consignor? (Yes / Close, needed fixes: which? / No)

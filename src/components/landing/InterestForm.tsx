@@ -4,7 +4,7 @@ import { PLAN_INTEREST, SELLER_TYPES, type InterestRequest, type InterestRespons
 import { Button } from "@/components/ui/Button";
 import { Field, Input, Select } from "@/components/ui/Field";
 import { cn } from "@/components/ui/cn";
-import { track } from "@/lib/analytics";
+import { getSource, track } from "@/lib/analytics";
 import { BRAND_NAME } from "@/lib/brand";
 
 type SellerType = (typeof SELLER_TYPES)[number];
@@ -69,7 +69,7 @@ export function InterestForm() {
     }
 
     setStatus({ kind: "sending" });
-    const body: InterestRequest = { email: email.trim(), sellerType, consigns, plan, website, source: "landing" };
+    const body: InterestRequest = { email: email.trim(), sellerType, consigns, plan, website, source: `landing:${getSource()}`.slice(0, 60) };
     try {
       const res = await fetch("/api/interest", {
         method: "POST",

@@ -504,6 +504,8 @@ export function computeLedger(ws: Workspace): Ledger {
     })
     .sort((a, b) => (a.firstDate ?? "9999").localeCompare(b.firstDate ?? "9999") || a.show.localeCompare(b.show));
 
+  const closedSaleLines = new Set<string>();
+  for (const s of ws.settlements ?? []) for (const e of s.entries) if (e.kind === "sale" && e.lineId) closedSaleLines.add(e.lineId);
   const consignors: ConsignorResult[] = ws.consignors.map((c) => {
     const rs = lines.filter((r) => r.owner === c.id);
     const active = rs.filter((r) => !r.excluded);
@@ -518,7 +520,14 @@ export function computeLedger(ws: Workspace): Ledger {
       splitBase: active.reduce((a, r) => a + (r.splitBase ?? 0), 0),
       owed,
       clawbacks: active.reduce((a, r) => a + r.clawback, 0),
-      linesMissingCost: c.rule.base === "after_fees_and_costs" ? active.filter((r) => r.cost === null).length : 0,
+      // Re-audit V2 M2/m9: count per line with the line's OWN rule version, and only lines still open
+      // (a closed statement is final by definition) — so it equals the draft's missing-cost blockers.
+      linesMissingCost: active.filter((r) => {
+        if (r.cost !== null || !r.line) return false;
+        if (closedSaleLines.has(r.line.id)) return false;
+        const v = c.rules.find((x) => x.id === r.ruleVersionId);
+        return (v?.base ?? c.rule.base) === "after_fees_and_costs";
+      }).length,
       paid,
       balance: owed - paid,
       payouts,

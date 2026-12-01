@@ -421,3 +421,24 @@ describe("audit V2 regressions (docs/audit/FINANCIAL_AUDIT_V2.md)", () => {
     expect(ws.settlements![0]!.acknowledgements[0]).toMatch(/first item/);
   });
 });
+
+describe("re-audit V2 product M2/m9: NOT FINAL count follows each sale's own rule version", () => {
+  it("only sales priced with an after-costs version count; equals the draft's missing-cost blockers", async () => {
+    const { statementToCsv } = await import("@/core/export");
+    let ws = load(createWorkspace(), file(
+      sale("T1", "A1", "Card [TK]", "2026-11-03", "2026-11-04", 4000, 320, 146),
+      sale("T2", "A2", "Card [TK]", "2026-11-20", "2026-11-21", 4000, 320, 146),
+    )).workspace;
+    ws = addConsignor(ws, { name: "Tasha", tag: "TK", rule: { consignorBps: 6000, base: "gross" } });
+    const id = ws.consignors[0]!.id;
+    ws = changeRule(ws, id, { rule: { consignorBps: 6500, base: "after_fees_and_costs" }, effectiveFrom: "2026-11-16" });
+    const l = computeLedger(ws);
+    const st = statementsFor(ws, l, id);
+    expect(l.consignors[0]!.linesMissingCost).toBe(1);
+    expect(st.draft.blockers.filter((b) => b.code === "missing_cost")).toHaveLength(1);
+    const csv = statementToCsv(l.consignors[0]!);
+    expect(csv).toMatch(/LEDGER \(ALL WEEKS\)/);
+    const shareCells = csv.split("\r\n").filter((r) => r.startsWith("A1,") || r.startsWith("A2,")).map((r) => r.split(",")[10]);
+    expect(shareCells).toEqual(["60%", "65%"]);
+  });
+});

@@ -129,7 +129,7 @@ Why not the alternatives:
   consignment only on Pro ($34 founding offer listed until Dec 1, 2026 → $49 regular; card-required trial); BreakCount $19.99/mo;
   ConsignTally (Wix) $14.99–$59.99/mo for monthly consignor statements (VF, 2026-12-01); ConsignR / ConsignCloud $99–$189+/mo.
 
-  The $9.99 founding hypothesis (PRICING.md) sits below all of these. The case for a subscription rests on the weekly loop, not
+  The $9.99/mo planned-price hypothesis (PRICING.md) sits below all of these. The case for a subscription rests on the weekly loop, not
   on being cheap.
 - **Paywall logic stays as in PRICING.md §4:** the first week is free; the paid plan starts where the loop starts (week 2 onward,
   with opening balances and carried-forward refunds).
@@ -137,7 +137,7 @@ Why not the alternatives:
 No usage stats, conversion rates or testimonials exist yet. None are implied here.
 
 ## 4. Messaging for the weekly loop
-*Status: the weekly loop is the **next** version. Do not publish loop copy on the landing page until it ships.*
+*Status (updated 2026-12-01): the weekly loop has shipped in the prototype; loop copy may be used, describing only implemented behaviour.*
 
 **Headlines (test with sequential cohorts, as in PRICING.md §6)**
 - **Control (approved):** "One Whatnot report in. Every consignor statement out."

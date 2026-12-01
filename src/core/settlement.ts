@@ -438,6 +438,10 @@ export interface StatementView {
   closingBalance: Cents;
   /** payments recorded against a closed statement after it was closed */
   paidAfterClose: Cents;
+  /** closed statements: amount still to pay (0 when carried into a later statement) */
+  remaining: Cents;
+  /** closed statements: later statement this unpaid balance was carried into */
+  carriedTo: number | null;
   ruleVersions: RuleVersion[];
   acknowledgements: string[];
   /** reasons the amounts are not final (draft blockers); empty for closed statements */
@@ -460,6 +464,8 @@ export function draftView(st: ConsignorStatements): StatementView {
     payouts: d.payouts.map((p) => ({ id: p.id, amount: p.amount, date: p.date, note: p.note })),
     closingBalance: d.closingBalance,
     paidAfterClose: 0,
+    remaining: 0,
+    carriedTo: null,
     ruleVersions: st.consignor.rules.filter((v) => used.has(v.id)),
     acknowledgements: [],
     notFinal: d.blockers.map((b) => b.message),
@@ -482,6 +488,8 @@ export function closedView(st: ConsignorStatements, number: number): StatementVi
     payouts: c.payouts.map((p) => ({ ...p, note: "" })),
     closingBalance: c.closingBalance,
     paidAfterClose: c.paid,
+    remaining: c.remaining,
+    carriedTo: c.carriedTo,
     ruleVersions: c.ruleVersions,
     acknowledgements: c.acknowledgements,
     notFinal: [],
