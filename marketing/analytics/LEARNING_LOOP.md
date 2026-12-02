@@ -52,3 +52,8 @@ post contradicts the live UI, stop posting and tell the owner.
 2. Run `python3 marketing/analytics/weekly_review.py marketing/analytics/POST_LOG.csv` → ranking + gaps.
 3. Claude writes `reports/WEEKLY_REVIEW_<date>.md`: what attracted the right people, what made them try the demo, what
    produced commercial interest; 2–4 variation proposals; hypotheses for the owner. Then the next approval batch.
+
+## 7. Batch 02 segment test (card_shops vs tcg_singles), added 2026-12-02
+Six posts (B02-01…06) checked by hand at 24 h, 48 h and 72 h in `SEGMENT_DASHBOARD.csv`. Procedure, `demo_completed`
+definition and the SEGMENT VERDICT rubric are in `EVAL_24_48_72.md`. Run `python3 marketing/analytics/segment_review.py`.
+Same score scale and NA rule as §2–3. After 72 h, no new creatives until the owner reviews (§9 there); 7-day rules in §4 still apply.
