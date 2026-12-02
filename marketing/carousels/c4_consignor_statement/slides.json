@@ -1,0 +1,35 @@
+[
+  {
+    "cover": true,
+    "kicker": "Consignor statements",
+    "title": "What a weekly consignor statement should show.",
+    "body": "6 lines that prevent most arguments.",
+    "ui": null
+  },
+  {
+    "title": "1. Opening balance",
+    "body": "What you still owed from last statement.",
+    "ui": null
+  },
+  {
+    "title": "2. Every sale, with its Order ID",
+    "body": "So any line can be checked against the platform report.",
+    "ui": null
+  },
+  {
+    "title": "3. The split rule, in words",
+    "body": "“70% of each sale, after platform fees.” Not just a number.",
+    "ui": null
+  },
+  {
+    "title": "4–6. Refunds, payments, closing balance",
+    "body": "Payments you recorded, then what's still owed.",
+    "ui": "statement_summary"
+  },
+  {
+    "cta": true,
+    "title": "One report in. Every consignor statement out.",
+    "body": "Try the live demo with sample data.",
+    "ui": null
+  }
+]

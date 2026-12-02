@@ -1,0 +1,52 @@
+{
+  "id": "stop_spreadsheet_v1",
+  "title": "Stop the Spreadsheet",
+  "duration_s": 17.36,
+  "frames_captured": 96,
+  "cues": [
+    {
+      "t": 0,
+      "text": "Monday. Every consignor wants a number.",
+      "sub": null
+    },
+    {
+      "t": 2.55,
+      "text": "One report in.",
+      "sub": "2 statements ready to close"
+    },
+    {
+      "t": 5.86,
+      "text": "Close the week in one tap.",
+      "sub": null
+    },
+    {
+      "t": 7.85,
+      "text": "Every statement, with its total.",
+      "sub": "Marcus $1,209.81 · Tasha $287.40"
+    },
+    {
+      "t": 11.76,
+      "text": "Closed. No spreadsheet.",
+      "sub": "Closed statements never change"
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "17.366667",
+      "size": "834728"
+    }
+  }
+}

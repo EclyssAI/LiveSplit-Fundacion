@@ -1,0 +1,35 @@
+[
+  {
+    "cover": true,
+    "kicker": "Revenue vs. Reality",
+    "title": "You sold $5,388 this week. What did you keep?",
+    "body": "A sample week, step by step.",
+    "ui": null
+  },
+  {
+    "title": "Fees and refunds come out first.",
+    "body": "Platform fees −$631.74. Refunds −$60.57. Shipping you paid −$53.91.",
+    "ui": "waterfall"
+  },
+  {
+    "title": "Then your consignors' share.",
+    "body": "On consigned items, most of the sale was never yours: −$2,339.94 in this sample.",
+    "ui": "waterfall"
+  },
+  {
+    "title": "What's left is “kept so far”.",
+    "body": "$2,136.04 here, but 25 items still have no cost. So it says Incomplete, not profit.",
+    "ui": "kept_card"
+  },
+  {
+    "title": "Unknown cost is not $0.",
+    "body": "Treat a blank cost as zero and your number looks better than it is.",
+    "ui": "unknown_cost_crop"
+  },
+  {
+    "cta": true,
+    "title": "See every step from your own weekly report.",
+    "body": "Try the live demo with sample data.",
+    "ui": null
+  }
+]

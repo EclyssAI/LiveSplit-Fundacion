@@ -18,6 +18,12 @@ Commercial launch NOT authorised. Not validated with real sellers or real files.
 | V6 | Codex: account login exists (`codex login`, device auth) but needs the owner live; recommended to run on owner's computer; frontend by Claude stand-in, no Codex participation claimed | handoffs/CODEX_HANDOFF.md |
 | V7 | Brand: ShowSplit recommended (owner decides; not legal clearance; no rebrand applied) | BRAND_SHORTLIST.md |
 
+## Growth phase (2026-12-02) — ORGANIC_CAMPAIGN_READY_FOR_APPROVAL (dev frozen; priority = qualified users)
+- `marketing/`: 7 real-UI videos, 5 carousels, captions, 7-day calendar (Dec 3–9 ET), 34 tracked links (`src`+UTM),
+  learning loop, validation plan. Start: marketing/reports/FINAL_REPORT_GROWTH_01.md. Nothing posted.
+- Vercel Pro trial ends 2026-12-16 11:50 UTC. Custom events ingest with `src` (dashboard check = owner).
+- Owner blockers: approve batch 01 + account handles, contact email, interest storage (Neon A / form B), revoke bypass.
+
 ## Public launch (2026-12-02) — demo PUBLIC at https://showsplit-demo.vercel.app
 - Owner activated the Vercel Pro trial and asked for a public demo + brand. Brand: **ShowSplit** (docs/brand/BRAND_KIT.md;
   not legal clearance; showsplit.com is taken). Logo/OG/favicon, /privacy, /terms, trust facts applied.
@@ -38,14 +44,12 @@ Commercial launch NOT authorised. Not validated with real sellers or real files.
 - Verified locally: verify green (119 unit), Playwright 14/14 (normal build) and 10 passed + 4 intentionally skipped
   against a public-demo build. Vercel: API reachable, saved token is `limited` → create/deploy 403. Owner steps in
   docs/DEPLOY.md. No URL exists yet. Cost R$0.
-- Marketing: docs/marketing/LAUNCH_PACK.md (3 videos, 5 posts, community post, volunteer message, 7-day calendar,
-  no-call distribution, approval checklist). Nothing published.
 
 ## V2 outcome (2026-12-01)
 - Final audited weighted score ≈ 86.0/100 (target 90 not met). No open Critical/Major financial-integrity findings.
 - 119 unit tests, 14/14 Playwright (desktop + mobile), verify green. Cost R$0.
 - Status: PARTIAL — TECHNICALLY_READY_FOR_REAL_DATA_VALIDATION not formally reached; next step = 1 real anonymised file.
-- Codex still blocked (owner login needed); frontend by Claude stand-in. See docs/FINAL_REPORT_V2.md.
+- Codex still blocked (owner login); frontend by Claude stand-in. docs/FINAL_REPORT_V2.md.
 
 ## Previous objective (V1)
 Deliver a locally runnable prototype + landing page for a Whatnot-seller profit & consignment
@@ -145,5 +149,3 @@ Node 22.23.5, npm 10.9.9, pnpm 10.28, Git ok, Playwright 1.63 + Chromium preinst
 - P-45 "sellers not responsible for chargebacks" vs W-28 ToS (some cases chargeable).
 - Backstage Pro / ConsignCloud prices differ between files (founding price changes Dec 1).
 
-## Next steps
-Frontend build → independent audit (product, design, functional, technical) with Playwright evidence → fix loop (max 2) → final report.

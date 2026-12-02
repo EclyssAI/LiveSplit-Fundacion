@@ -1,0 +1,40 @@
+[
+  {
+    "cover": true,
+    "kicker": "Stop the Spreadsheet",
+    "title": "Closing a consignment week without a spreadsheet.",
+    "body": "The Monday routine, in 5 steps.",
+    "ui": null
+  },
+  {
+    "title": "1. Download the weekly report",
+    "body": "Whatnot posts a Weekly Orders Report for each week. It's a CSV.",
+    "ui": null
+  },
+  {
+    "title": "2. Mark consigned items",
+    "body": "A short tag per consignor in the listing title or SKU, like [MR].",
+    "ui": null
+  },
+  {
+    "title": "3. See who's ready",
+    "body": "Who has a statement ready, who still needs a cost.",
+    "ui": "this_week"
+  },
+  {
+    "title": "4. Close them together",
+    "body": "Check each total, then close. Closed statements don't change.",
+    "ui": "close_dialog"
+  },
+  {
+    "title": "5. Send the file",
+    "body": "PDF or CSV per consignor. Record the payment when you pay.",
+    "ui": null
+  },
+  {
+    "cta": true,
+    "title": "Try the routine on sample data.",
+    "body": "Uploading your own file is off while real-file compatibility is validated.",
+    "ui": null
+  }
+]

@@ -1,0 +1,52 @@
+{
+  "id": "missing_costs_v1",
+  "title": "Unknown is not $0",
+  "duration_s": 18.25,
+  "frames_captured": 244,
+  "cues": [
+    {
+      "t": 0,
+      "text": "A blank cost isn't $0.",
+      "sub": "Split: after fees and item costs"
+    },
+    {
+      "t": 2.55,
+      "text": "So this week can't close yet.",
+      "sub": "7 items need a cost"
+    },
+    {
+      "t": 6.45,
+      "text": "Enter what you paid…",
+      "sub": null
+    },
+    {
+      "t": 8.84,
+      "text": "…or mark it $0 on purpose.",
+      "sub": "Set $0 is a choice, not a default"
+    },
+    {
+      "t": 11.45,
+      "text": "Not final until it's known.",
+      "sub": null
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "18.266667",
+      "size": "1199807"
+    }
+  }
+}

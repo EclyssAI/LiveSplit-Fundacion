@@ -1,0 +1,52 @@
+{
+  "id": "split_versions_v1",
+  "title": "Split changes",
+  "duration_s": 20.53,
+  "frames_captured": 251,
+  "cues": [
+    {
+      "t": 0,
+      "text": "New split with a consignor?",
+      "sub": "70/30 → 80/20"
+    },
+    {
+      "t": 2.95,
+      "text": "It starts on a date you pick.",
+      "sub": null
+    },
+    {
+      "t": 7.36,
+      "text": "Saved as a new version.",
+      "sub": null
+    },
+    {
+      "t": 11.03,
+      "text": "The old one is still on record.",
+      "sub": null
+    },
+    {
+      "t": 13.43,
+      "text": "Closed weeks keep their split.",
+      "sub": "Statement #1 still $842.73"
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "20.533333",
+      "size": "1536208"
+    }
+  }
+}

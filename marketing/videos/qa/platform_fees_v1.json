@@ -1,0 +1,47 @@
+{
+  "id": "platform_fees_v1",
+  "title": "Fees from your file",
+  "duration_s": 15.36,
+  "frames_captured": 108,
+  "cues": [
+    {
+      "t": 0,
+      "text": "Still estimating platform fees?",
+      "sub": null
+    },
+    {
+      "t": 2.36,
+      "text": "Use the fees in your report.",
+      "sub": "Fees from file"
+    },
+    {
+      "t": 4.97,
+      "text": "Then check the total.",
+      "sub": "$4,683.38 in the file = $4,683.38 here"
+    },
+    {
+      "t": 9.55,
+      "text": "74 fees from the file. 0 guessed.",
+      "sub": "Anything estimated gets a label"
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "15.366667",
+      "size": "720007"
+    }
+  }
+}

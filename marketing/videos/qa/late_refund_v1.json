@@ -1,0 +1,52 @@
+{
+  "id": "late_refund_v1",
+  "title": "The Late Refund",
+  "duration_s": 19.28,
+  "frames_captured": 196,
+  "cues": [
+    {
+      "t": 0,
+      "text": "You paid your consignor.",
+      "sub": "Statement #1: $842.73, paid"
+    },
+    {
+      "t": 2.77,
+      "text": "Then a refund shows up.",
+      "sub": null
+    },
+    {
+      "t": 6.76,
+      "text": "It lands on the next statement.",
+      "sub": "−$39.28 at that sale's split"
+    },
+    {
+      "t": 9.36,
+      "text": "Linked to the original sale.",
+      "sub": "Order SYN-41013"
+    },
+    {
+      "t": 11.98,
+      "text": "The paid week stays closed.",
+      "sub": null
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "19.275000",
+      "size": "1243602"
+    }
+  }
+}

@@ -1,0 +1,35 @@
+[
+  {
+    "cover": true,
+    "kicker": "The Late Refund",
+    "title": "A refund lands after you already paid the consignor.",
+    "body": "Now what?",
+    "ui": null
+  },
+  {
+    "title": "Three common answers",
+    "body": "Deduct it from the next payout. Ask for the money back. Absorb it. Agree on one before it happens.",
+    "ui": null
+  },
+  {
+    "title": "Put it on the next statement.",
+    "body": "Not hidden in a smaller total: its own line, at that sale's split.",
+    "ui": "late_refund_line"
+  },
+  {
+    "title": "Tie it to the Order ID.",
+    "body": "“Refund on order SYN-41013” answers “which card was that?” before anyone asks.",
+    "ui": null
+  },
+  {
+    "title": "Don't reopen the paid week.",
+    "body": "Statement #1 stays as it was paid. The correction lives on #2.",
+    "ui": "closed_statements"
+  },
+  {
+    "cta": true,
+    "title": "Late refunds, handled on the next statement.",
+    "body": "Try the live demo with sample data.",
+    "ui": null
+  }
+]

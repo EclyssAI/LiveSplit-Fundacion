@@ -1,0 +1,32 @@
+// Element screenshots of the LIVE public demo (synthetic sample data) at 3x, for carousel slides.
+const { chromium } = require("playwright");
+const path = require("path");
+const OUT = path.resolve(__dirname, "../../assets/ui");
+const U = "https://showsplit-demo.vercel.app";
+const SRC = "src=internal_recording";
+(async () => {
+  const b = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 380, height: 760 }, deviceScaleFactor: 3, isMobile: true, hasTouch: true, locale: "en-US" });
+  const p = await ctx.newPage();
+  const shot = async (loc, name) => { await loc.scrollIntoViewIfNeeded(); await p.evaluate(() => document.querySelectorAll("body *").forEach((e) => { const pos = getComputedStyle(e).position; if ((pos === "fixed" || pos === "sticky") && !e.closest("[role=dialog]") && !e.querySelector("[role=dialog]")) e.style.visibility = "hidden"; })); await p.waitForTimeout(300); await loc.screenshot({ path: path.join(OUT, name + ".png") }); console.log(name); };
+  const up = (loc, n = 1) => loc.locator("xpath=" + Array(n).fill("..").join("/"));
+  await p.goto(`${U}/app?demo=1&${SRC}`, { waitUntil: "networkidle" });
+  await shot(p.locator("table").filter({ hasText: "You kept" }).first(), "waterfall");
+  await shot(up(p.getByText("Fees from file", { exact: true }).first(), 3), "kept_card");
+  await shot(up(p.getByText("This week", { exact: true }).first(), 2), "this_week");
+  await p.getByRole("button", { name: /Close all ready statements/ }).tap(); await p.waitForTimeout(600);
+  await shot(p.getByRole("dialog"), "close_dialog");
+  await p.goto(`${U}/app?demo=1&open=marcus&${SRC}`, { waitUntil: "networkidle" }); await p.waitForTimeout(600);
+  await shot(up(p.getByText("Closing balance", { exact: true }).filter({ visible: true }).first(), 2), "statement_summary");
+  const refund = p.getByText(/Refund on order SYN-41013/).filter({ visible: true }).first();
+  await shot(up(refund, 1), "late_refund_line");
+  await shot(up(p.getByText("Closed statements", { exact: true }).first(), 2), "closed_statements");
+  await shot(up(p.getByText("Versions", { exact: true }).first(), 1), "versions");
+  await shot(p.getByTestId("rule-form"), "split_form");
+  await p.getByLabel("Split on").selectOption({ index: 2 });
+  await p.getByRole("button", { name: "Save new version" }).tap(); await p.waitForTimeout(900);
+  const d = p.getByRole("button", { name: "Dismiss notification" }); if (await d.count()) await d.first().tap();
+  await shot(up(p.getByText(/7 items need a cost before this week/).first(), 2), "cost_blocker");
+  await shot(up(p.getByPlaceholder(/Unknown/).first(), 5), "unknown_cost_row");
+  await b.close();
+})();

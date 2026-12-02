@@ -1,0 +1,62 @@
+{
+  "id": "revenue_reality_v1",
+  "title": "Revenue vs. Reality",
+  "duration_s": 20.82,
+  "frames_captured": 146,
+  "cues": [
+    {
+      "t": 0,
+      "text": "Sold $5,388 this week.",
+      "sub": "Sample week, live demo"
+    },
+    {
+      "t": 2.77,
+      "text": "Fees and refunds come out first.",
+      "sub": null
+    },
+    {
+      "t": 5.49,
+      "text": "Your consignors' share: −$2,339.94",
+      "sub": null
+    },
+    {
+      "t": 8.11,
+      "text": "Then costs, tips, shipping.",
+      "sub": null
+    },
+    {
+      "t": 10.78,
+      "text": "Kept so far: $2,136.04",
+      "sub": "Not final yet"
+    },
+    {
+      "t": 13.19,
+      "text": "25 items have no cost yet.",
+      "sub": "So it says “Needs review”"
+    },
+    {
+      "t": 16.01,
+      "text": "Revenue isn't what you kept.",
+      "sub": "See every step from your report"
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "20.815000",
+      "size": "826435"
+    }
+  }
+}

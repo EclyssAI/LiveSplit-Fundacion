@@ -1,0 +1,40 @@
+[
+  {
+    "cover": true,
+    "kicker": "Consignment splits",
+    "title": "3 ways to write a split. Only one is clear to both sides.",
+    "body": "Pick one, write it down, date it.",
+    "ui": null
+  },
+  {
+    "title": "1. % of sale price",
+    "body": "Simple to read. You absorb platform fees out of your share.",
+    "ui": null
+  },
+  {
+    "title": "2. % after platform fees",
+    "body": "Fees come out first, then the split. Fair when fees change.",
+    "ui": null
+  },
+  {
+    "title": "3. % after fees and item costs",
+    "body": "Needs every item cost. A blank cost means the number isn't final yet.",
+    "ui": null
+  },
+  {
+    "title": "Changing it? Date it.",
+    "body": "A new split applies from a start date. Weeks already closed keep the split they closed with.",
+    "ui": "split_form_crop"
+  },
+  {
+    "title": "Keep the history.",
+    "body": "The old version stays on record, so nobody has to remember what you agreed.",
+    "ui": "versions"
+  },
+  {
+    "cta": true,
+    "title": "Print the split on every statement.",
+    "body": "Try the live demo with sample data.",
+    "ui": null
+  }
+]

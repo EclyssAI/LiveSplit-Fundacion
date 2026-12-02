@@ -1,0 +1,47 @@
+{
+  "id": "order_ids_v1",
+  "title": "Which sale was that?",
+  "duration_s": 17.83,
+  "frames_captured": 244,
+  "cues": [
+    {
+      "t": 0,
+      "text": "“Which sale was that?”",
+      "sub": "Every consignor asks eventually"
+    },
+    {
+      "t": 3.73,
+      "text": "Every line has its Order ID.",
+      "sub": null
+    },
+    {
+      "t": 6.56,
+      "text": "Refunds too, tied to the sale.",
+      "sub": null
+    },
+    {
+      "t": 10.44,
+      "text": "Send the closed statement.",
+      "sub": "PDF or CSV"
+    }
+  ],
+  "probe": {
+    "programs": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "width": 1080,
+        "height": 1920,
+        "r_frame_rate": "30/1"
+      },
+      {
+        "codec_name": "aac",
+        "r_frame_rate": "0/0"
+      }
+    ],
+    "format": {
+      "duration": "17.833333",
+      "size": "1552843"
+    }
+  }
+}
