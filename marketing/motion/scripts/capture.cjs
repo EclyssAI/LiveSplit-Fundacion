@@ -57,6 +57,20 @@ const DPR = 3;
   await cap("statement_summary", sum, { opening: sum.getByText(/Opening balance/).first(), payment: sum.getByText(/Payment Nov 16/).first(), closing: vis(p.getByText("Closing balance", { exact: true })), closingAmt: sum.getByText(/1,209\.81/).last() });
   const cs = up(p.getByText("Closed statements", { exact: true }).first(), 2);
   await cap("closed_statements", cs, { paid: vis(cs.getByText("Paid", { exact: true })), closing: vis(cs.getByText(/842\.73/)), title: cs.getByText("Statement #1", { exact: true }).first() });
+
+  // --- Extra pieces (segment videos) ---
+  await p.goto(`${U}/app?demo=1&${SRC}`, { waitUntil: "networkidle" }); await p.waitForTimeout(600);
+  const bs = up(p.getByText("By show", { exact: true }).first(), 2);
+  await cap("by_show", bs, { pokemon: bs.locator("tr", { hasText: /Pokemon/ }).first(), breaks: bs.locator("tr", { hasText: /Sunday Night/ }).first(), vintage: bs.locator("tr", { hasText: /Vintage/ }).first() });
+  await p.goto(`${U}/app/consignors?${SRC}`, { waitUntil: "networkidle" }); await p.waitForTimeout(600);
+  const rows = p.getByTestId("consignor-row");
+  const marcus = rows.filter({ hasText: "Marcus R. (sample)" }).first();
+  const tasha = rows.filter({ hasText: "Tasha K. (sample)" }).first();
+  await cap("consignor_marcus", marcus, { owed: marcus.getByTestId("consignor-owed"), split: marcus.getByTestId("split-readonly") });
+  await cap("consignor_tasha", tasha, { owed: tasha.getByTestId("consignor-owed"), split: tasha.getByTestId("split-readonly") });
+  await p.goto(`${U}/app/sales?${SRC}`, { waitUntil: "networkidle" }); await p.waitForTimeout(600);
+  const sales = p.locator("main").first();
+  await cap("sales_top", up(p.getByText(/Charizard|Paldean|Surging/).filter({ visible: true }).first(), 3), {});
   fs.writeFileSync(path.join(OUT, "boxes.json"), JSON.stringify(boxes, null, 2));
   await b.close();
 })();
