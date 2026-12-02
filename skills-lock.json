@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "analytics-and-reporting": {
+      "commit": "f28cef2b7067ec64e79c9d85421c022c06659e03",
+      "computedHash": "d4ced81d7b8b490170c6d8b8376902de348a3b5d5e6d784293b3b69148abee99",
+      "skillPath": "skills/analytics-and-reporting/SKILL.md",
+      "source": "social-media-skills/skills",
+      "sourceType": "github"
+    },
+    "short-video-distribution": {
+      "commit": "4adeee6732a12d1540f49a4d50a38ce8c97f9a53",
+      "computedHash": "b1622a121309fffe8986d967203c28148197d7f9c28090b1b345a45ac2c7e789",
+      "skillPath": "skills/short-video-distribution/SKILL.md",
+      "source": "affaan-m/ecc",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
