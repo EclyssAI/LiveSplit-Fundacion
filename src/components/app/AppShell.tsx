@@ -3,8 +3,8 @@ import { PUBLIC_DEMO } from "@/lib/brand";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState, type ReactNode } from "react";
-import { ButtonLink, cn, Pill, ToastProvider } from "@/components/ui";
-import { BRAND_NAME, BRAND_STATUS, DISCLAIMER, NOT_ADVICE } from "@/lib/brand";
+import { ButtonLink, cn, Logo, Pill, ToastProvider } from "@/components/ui";
+import { BRAND_STATUS, DISCLAIMER, INTEREST_OPEN, NOT_ADVICE } from "@/lib/brand";
 import { resetWorkspace, useWorkspace } from "@/lib/workspace-store";
 import { StartOwnDataDialog } from "./StartOwnData";
 
@@ -84,8 +84,8 @@ export function AppShell({ children }: { children: ReactNode }) {
         {/* Desktop nav rail */}
         <aside className="no-print hidden border-r border-line bg-surface lg:block">
           <div className="sticky top-0 flex h-dvh flex-col gap-8 px-4 py-6">
-            <Link href="/" className="px-3 type-display text-xl tracking-tight text-ink">
-              {BRAND_NAME}
+            <Link href="/" className="w-fit rounded-xs px-3">
+              <Logo className="h-8" />
             </Link>
             <nav aria-label="App">
               <ul className="flex flex-col gap-0.5">
@@ -112,7 +112,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             </nav>
             <div className="mt-auto flex flex-col gap-2 border-t border-line px-3 pt-4 text-sm text-ink-3">
               <Link href="/#pricing" className="type-label text-ink underline-offset-4 hover:underline">
-                Early-access list
+                {INTEREST_OPEN ? "Early-access list" : "Planned pricing"}
               </Link>
               <span>{BRAND_STATUS}</span>
             </div>
@@ -122,8 +122,9 @@ export function AppShell({ children }: { children: ReactNode }) {
         <div className="flex min-w-0 flex-col">
           {/* Mobile top bar */}
           <header className="no-print sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line bg-surface px-4 lg:hidden">
-            <Link href="/" className="type-display text-lg text-ink">
-              {BRAND_NAME}
+            <Link href="/" className="touch-target flex items-center rounded-xs">
+              <Logo className="h-7 min-[380px]:hidden" variant="mark" />
+              <Logo className="hidden h-6 min-[380px]:block" />
             </Link>
             {/* one upload action at a time: hidden while the sample banner offers it, and on Import itself */}
             {!showDemo && !onImport ? (
@@ -176,6 +177,18 @@ export function AppShell({ children }: { children: ReactNode }) {
           <footer className="w-full max-w-[1200px] border-t border-line px-4 pb-24 pt-6 text-sm text-ink-3 sm:px-8 lg:pb-8">
             <p className="max-w-[70ch]">{DISCLAIMER}</p>
             <p className="mt-1 max-w-[70ch]">{NOT_ADVICE}</p>
+            <ul className="mt-3 flex flex-wrap gap-x-5 gap-y-1">
+              <li>
+                <Link href="/privacy" className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink hover:decoration-ink">
+                  Privacy
+                </Link>
+              </li>
+              <li>
+                <Link href="/terms" className="text-ink-2 underline decoration-line-strong underline-offset-4 hover:text-ink hover:decoration-ink">
+                  Terms
+                </Link>
+              </li>
+            </ul>
           </footer>
         </div>
       </div>

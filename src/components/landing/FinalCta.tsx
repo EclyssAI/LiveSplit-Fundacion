@@ -1,3 +1,4 @@
+import { EARLY_ACCESS_CTA, EARLY_ACCESS_NOTE } from "@/lib/brand";
 import { DemoLink, PricingLink } from "./TrackedLinks";
 import { SECTION, WRAP } from "./styles";
 
@@ -13,8 +14,9 @@ export function FinalCta() {
         </p>
         <div className="mt-8 flex flex-wrap gap-3">
           <DemoLink location="final_cta">Try it with sample data</DemoLink>
-          <PricingLink location="final_cta">Get early access — $9.99/month</PricingLink>
+          <PricingLink location="final_cta">{EARLY_ACCESS_CTA}</PricingLink>
         </div>
+        <p className="mt-3 max-w-[56ch] text-sm text-ink-3">{EARLY_ACCESS_NOTE}</p>
       </div>
     </section>
   );

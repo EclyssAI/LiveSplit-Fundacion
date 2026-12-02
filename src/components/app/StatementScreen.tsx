@@ -3,8 +3,9 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { addDays, BASE_LABELS, bpsToPercentString, parseMoney, statementToCsv, type ConsignorResult, type LineResult } from "@/core";
-import { AffixInput, Button, ButtonLink, cn, Field, Input, MoneyValue, Pill, useToast } from "@/components/ui";
+import { AffixInput, Button, ButtonLink, cn, Field, Input, Logo, MoneyValue, Pill, useToast } from "@/components/ui";
 import { track } from "@/lib/analytics";
+import { BRAND_NAME } from "@/lib/brand";
 import { actions, statementsOf, useWorkspace } from "@/lib/workspace-store";
 import { EmptyState, PageSkeleton, Panel } from "./AppShell";
 import { DraftStatement } from "./DraftStatement";
@@ -508,8 +509,11 @@ export function StatementScreen() {
         </div>
       </details>
 
-      <p className="text-sm text-ink-3">
-        {plural(cr.lines.length, "line")}, every one traceable to a Whatnot Order ID. Independent tool. Not affiliated with Whatnot, Inc. Not tax advice.
+      <p className="flex items-start gap-2 text-sm text-ink-3">
+        <Logo variant="mark" decorative className="mt-px h-4 shrink-0" />
+        <span>
+          {plural(cr.lines.length, "line")}, every one traceable to a Whatnot Order ID. Prepared with {BRAND_NAME}, an independent tool. Not affiliated with Whatnot, Inc. Not tax advice.
+        </span>
       </p>
     </article>
   );

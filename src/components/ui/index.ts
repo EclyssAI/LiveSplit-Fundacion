@@ -7,4 +7,5 @@ export { Dialog, type DialogProps } from "./Dialog";
 export { ToastProvider, useToast, type ToastInput } from "./Toast";
 export { SplitRail, type SplitRailProps, type RailStepKey } from "./SplitRail";
 export { useTally, prefersReducedMotion } from "./useTally";
+export { Logo } from "./Logo";
 export { cn } from "./cn";

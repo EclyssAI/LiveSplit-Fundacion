@@ -2,11 +2,27 @@ import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/archivo/wdth.css";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
+import { BRAND_DESCRIPTOR, BRAND_NAME, META_TITLE } from "@/lib/brand";
+
+const OG_IMAGE = { url: "/brand/og.png", width: 1200, height: 630, alt: `${BRAND_NAME}: ${BRAND_DESCRIPTOR}` };
 
 export const metadata: Metadata = {
-  title: "LiveSplit — consignor statements from your Whatnot report",
-  description:
-    "Upload your Whatnot weekly orders CSV. See fees, refunds and what you kept, and send every consignor a statement with a running balance. Independent tool, not affiliated with Whatnot, Inc.",
+  title: META_TITLE,
+  description: BRAND_DESCRIPTOR,
+  applicationName: BRAND_NAME,
+  openGraph: {
+    type: "website",
+    siteName: BRAND_NAME,
+    title: META_TITLE,
+    description: BRAND_DESCRIPTOR,
+    images: [OG_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: META_TITLE,
+    description: BRAND_DESCRIPTOR,
+    images: [OG_IMAGE],
+  },
 };
 
 export const viewport: Viewport = {

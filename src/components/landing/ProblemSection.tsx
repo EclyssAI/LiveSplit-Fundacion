@@ -1,10 +1,11 @@
+import { BRAND_NAME } from "@/lib/brand";
 import { H2, SECTION, WRAP } from "./styles";
 
 const POINTS = [
   {
     statement: "Your payout isn't your profit.",
     consequence:
-      "Fees, seller-paid shipping on giveaways, refunds and the cost of the card all come out after the sale.",
+      `Fees, seller-paid shipping on giveaways, refunds and the cost of the card all come out after the sale. Whatnot's fee terms keep changing, so ${BRAND_NAME} uses the fees in your file and labels anything it has to estimate.`,
   },
   {
     statement: "The report doesn't know who owns what.",

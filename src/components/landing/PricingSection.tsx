@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef } from "react";
-import { BRAND_NAME, BRAND_STATUS, PROPOSED_PRICE } from "@/lib/brand";
+import { BRAND_NAME, BRAND_STATUS, EARLY_ACCESS_CTA, INTEREST_OPEN, PROPOSED_PRICE } from "@/lib/brand";
 import { track } from "@/lib/analytics";
 import { InterestForm } from "./InterestForm";
 import { H2, LEAD, SECTION, WRAP } from "./styles";
@@ -48,7 +48,10 @@ export function PricingSection() {
             One plan. Planned price: $9.99/mo.
           </h2>
           <p className={LEAD}>
-            The demo is free to use now. Join the early-access list and we&apos;ll email you once, when paid plans open.
+            The demo is free to use now. Nothing is charged during the prototype.{" "}
+            {INTEREST_OPEN
+              ? "Join the early-access list and we'll email you once, when paid plans open."
+              : "The early-access list is closed for now."}
           </p>
           <div className="mt-8 flex max-w-[44ch] gap-3 rounded-sm bg-warning-soft p-4 text-warning">
             <svg width="20" height="20" viewBox="0 0 16 16" fill="none" aria-hidden className="mt-0.5 shrink-0">
@@ -88,7 +91,9 @@ export function PricingSection() {
               </ul>
             </div>
             <div className="border-t border-line p-6 sm:p-8">
-              <h3 className="type-heading text-xl">Get early access — $9.99/month. Planned price, nothing charged now.</h3>
+              <h3 className="type-heading text-xl">
+                {EARLY_ACCESS_CTA}. Planned price, nothing charged now.
+              </h3>
               <InterestForm />
             </div>
           </div>

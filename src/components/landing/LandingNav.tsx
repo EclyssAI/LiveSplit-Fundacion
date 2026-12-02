@@ -1,4 +1,5 @@
-import { BRAND_NAME, BRAND_STATUS } from "@/lib/brand";
+import { Logo } from "@/components/ui/Logo";
+import { BRAND_STATUS } from "@/lib/brand";
 import { DemoLink } from "./TrackedLinks";
 import { WRAP } from "./styles";
 
@@ -12,9 +13,9 @@ export function LandingNav() {
   return (
     <header className="border-b border-line">
       <div className={`${WRAP} flex h-16 items-center justify-between gap-4`}>
-        <a href="#top" className="flex items-baseline gap-3 rounded-xs">
-          <span className="type-display text-xl">{BRAND_NAME}</span>
-          <span className="hidden text-sm text-ink-3 sm:inline">{BRAND_STATUS}</span>
+        <a href="#top" className="flex shrink-0 items-center gap-3 rounded-xs">
+          <Logo className="h-7 sm:h-8" />
+          <span className="hidden text-sm text-ink-3 lg:inline">{BRAND_STATUS}</span>
         </a>
         <nav aria-label="Main" className="flex items-center gap-1 sm:gap-2">
           <ul className="hidden items-center gap-1 md:flex">

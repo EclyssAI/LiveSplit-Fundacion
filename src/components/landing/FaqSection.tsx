@@ -9,7 +9,7 @@ const FAQ: { id?: string; q: string; a: string }[] = [
   {
     id: "faq-data",
     q: "Where does my data go?",
-    a: "In the demo, your file is read and processed in your browser and saved in this browser's local storage. Buyer names and addresses are dropped on import. The early-access form stores only the email and answers you submit.",
+    a: "The demo runs on synthetic sample files and is saved in this browser's local storage. Where uploading your own file is turned on, it is read in your browser and buyer names and addresses are dropped on import. We count anonymous page views and demo events without cookies, and we're not collecting emails. Details are on the privacy page.",
   },
   {
     q: "Which files work?",
@@ -28,8 +28,8 @@ const FAQ: { id?: string; q: string; a: string }[] = [
     a: "The refund is matched to the original order and uses that sale's split. The week you closed doesn't change: their share of the refund goes on the next statement, and a negative balance carries forward.",
   },
   {
-    q: "Is this tax or accounting advice?",
-    a: "No. It's a record of your sales and splits. Talk to a tax professional about 1099s and deductions.",
+    q: `Will ${BRAND_NAME} do my 1099s?`,
+    a: "No. It keeps a record of what you recorded paying each consignor, on statements you can download as PDF or CSV for your tax preparer. It isn't tax or accounting advice.",
   },
   {
     q: "Does it work on my phone?",

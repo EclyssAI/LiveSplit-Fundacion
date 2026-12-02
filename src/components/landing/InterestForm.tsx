@@ -31,9 +31,8 @@ export function InterestForm() {
   if (!INTEREST_OPEN) {
     return (
       <div data-testid="interest-closed" className="mt-5 space-y-2 text-base text-ink-2">
-        <p className="type-label text-ink">{EARLY_ACCESS_CTA}</p>
         <p>{PRICE_NOTE}</p>
-        <p>The early-access list opens soon. We&apos;re not collecting emails on this demo yet, so there&apos;s nothing to sign up for today.</p>
+        <p>The early-access list is closed for now. We&apos;re not collecting emails, so there&apos;s nothing to sign up for today.</p>
       </div>
     );
   }

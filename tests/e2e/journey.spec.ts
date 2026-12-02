@@ -43,6 +43,8 @@ test.describe("demo journey", () => {
       await freshStart(page);
       await page.reload();
       await expect(page.getByTestId("cta-demo").first()).toBeVisible();
+      await expect(page.getByTestId("cta-demo").first()).toHaveText("Try the live demo");
+      await expect(page.getByRole("banner").getByRole("img", { name: "ShowSplit" })).toBeVisible();
     });
 
     await test.step("2a. landing → Marcus's statement with the late-refund clawback (≤ 2 clicks)", async () => {
