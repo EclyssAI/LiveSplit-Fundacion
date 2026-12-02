@@ -16,6 +16,8 @@ green) as the wipe device, drawn highlight rings on real numbers, kinetic captio
 | Film | Composition | Output | QA |
 |---|---|---|---|
 | The Late Refund | `late-refund-motion` | `../videos/motion/late_refund_motion_v1.mp4` (23.5 s, 1080×1920, 30 fps, AAC) | G1–G8 PASS (`../videos/motion/qa/qa.md`) |
+| Sold isn't what you kept — segment: card shops (animated ledger) | `sold-vs-kept-cardshops` | `../videos/motion/sold_vs_kept_cardshops_v1.mp4` (21 s) | G1–G8 PASS (`qa_sold_vs_kept_cardshops_v1/`) |
+| The columns you rebuild every Monday — segment: TCG singles (sheet vs. statement) | `columns-tcg` | `../videos/motion/columns_tcg_v1.mp4` (23 s) | G1–G8 PASS (`qa_columns_tcg_v1/`) |
 
 ## Why Remotion (skill search, 2026-12-02, `npx skills find`)
 - Installed: `remotion-dev/skills` → `remotion-create`, `remotion-markup`, `remotion-render` (BossADS `.claude/skills/`;

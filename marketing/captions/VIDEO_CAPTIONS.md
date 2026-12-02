@@ -135,3 +135,32 @@ DISC
 - **c3_late_refund:** "Refund after you already paid the consignor: put it on the next statement, tie it to the order, don't reopen the paid week. How do you handle it? DISC #consignment #whatnotseller #pokemoncards #sportscards"
 - **c4_consignor_statement:** "What a weekly consignor statement should show. Save this for Monday. DISC #consignment #whatnotseller #cardshop #sportscards"
 - **c5_close_the_week:** "The Monday consignment routine in 5 steps, no spreadsheet. Uploading your own file is off in the demo while real-file compatibility is validated. DISC #whatnotseller #consignment #cardshop #sportscards"
+
+---
+## Motion cuts (batch 02 candidates; segment + format from research/TRENDING_SEGMENTS.md and research/AI_VIDEO_FORMATS.md)
+
+### M2 · sold_vs_kept_cardshops_v1 · segment: card shops / singles sellers who take consignment · format: animated ledger breakdown (21 s)
+`videos/motion/sold_vs_kept_cardshops_v1.mp4`
+**Instagram:** Sold $5,388. Is that what you kept?
+A sample week, line by line: platform fees from the file, refunds, shipping, your consignors' share (70/30 after Whatnot fees, printed on every statement), then costs, tips and shipping. Kept so far: $2,136.04, and it says NOT FINAL because 25 items still have no cost.
+For card shops that sell on consignment. Try the live demo (sample data): link in bio.
+DISC
+#cardshop #consignment #sportscards #whatnotseller
+**TikTok:** Sold $5,388. Kept? Line by line: fees, refunds, consignor share after fees, costs. Not final until every cost is in. Sample data; live demo in bio. Not affiliated with Whatnot. #cardshop #consignment #sportscards #whatnotseller
+**YouTube title:** Card shop consignment: sold isn't what you kept (sample week) #shorts
+**YouTube description:** A sample week in the ShowSplit demo, broken down line by line: fees from the report, refunds, each consignor's share after fees, costs. It stays "not final" until every item has a cost.
+Live demo: https://showsplit-demo.vercel.app/?src=yt_sold_vs_kept_cardshops_v1&utm_source=youtube&utm_medium=organic&utm_campaign=launch_week_01&utm_content=sold_vs_kept_cardshops_v1
+DISC
+
+### M3 · columns_tcg_v1 · segment: TCG singles sellers who consign · format: before/after, our example sheet vs. the real statement (23 s)
+`videos/motion/columns_tcg_v1.mp4`
+**Instagram:** One stream. Every consignor. Who gets what?
+Top: our example sheet, the same five columns every Monday (Owner, Split, Fee, Refund, Owed). Bottom: the demo filling them from the weekly report, each consignor on their own split (70/30 after fees, 60/40 on sale price), then both statements closed together. Closed statements don't change; late refunds go on the next one.
+For TCG singles sellers who consign. Try the live demo (sample data): link in bio.
+DISC
+#pokemontcg #consignment #tcg #whatnotseller
+**TikTok:** Same 5 columns every Monday? Owner, split, fee, refund, owed: filled from the report, one statement per consignor. Sample data; live demo in bio. Not affiliated with Whatnot or any card brand. #pokemontcg #consignment #tcg #whatnotseller
+**YouTube title:** TCG consignment: the 5 columns you rebuild every Monday #shorts
+**YouTube description:** Our example sheet vs. the ShowSplit demo: each consignor's split, owed and paid from one weekly report, statements closed together. Sample data; the sheet on top is our own illustration.
+Live demo: https://showsplit-demo.vercel.app/?src=yt_columns_tcg_v1&utm_source=youtube&utm_medium=organic&utm_campaign=launch_week_01&utm_content=columns_tcg_v1
+DISC
