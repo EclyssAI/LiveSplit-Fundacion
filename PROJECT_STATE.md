@@ -18,6 +18,17 @@ Commercial launch NOT authorised. Not validated with real sellers or real files.
 | V6 | Codex: account login exists (`codex login`, device auth) but needs the owner live; recommended to run on owner's computer; frontend by Claude stand-in, no Codex participation claimed | handoffs/CODEX_HANDOFF.md |
 | V7 | Brand: ShowSplit recommended (owner decides; not legal clearance; no rebrand applied) | BRAND_SHORTLIST.md |
 
+## Launch sprint (2026-12-02) — status BLOCKED_BY_DEPLOYMENT_ACCESS
+- Scope frozen. Added only a public demo mode (env `NEXT_PUBLIC_LIVESPLIT_PUBLIC_DEMO=1`): synthetic samples only,
+  uploads off, compatibility notice; CTAs "Try the live demo" + "Get early access — $9.99/month" (planned, no charge).
+- Early-access collection: minimal 5 fields, honeypot/rate limit/same-origin, deletion endpoint, privacy note —
+  CLOSED by default (503) until durable storage (Neon) is approved. Nothing is stored on Vercel.
+- Verified locally: verify green (119 unit), Playwright 14/14 (normal build) and 10 passed + 4 intentionally skipped
+  against a public-demo build. Vercel: API reachable, saved token is `limited` → create/deploy 403. Owner steps in
+  docs/DEPLOY.md. No URL exists yet. Cost R$0.
+- Marketing: docs/marketing/LAUNCH_PACK.md (3 videos, 5 posts, community post, volunteer message, 7-day calendar,
+  no-call distribution, approval checklist). Nothing published.
+
 ## V2 outcome (2026-12-01)
 - Final audited weighted score ≈ 86.0/100 (target 90 not met). No open Critical/Major financial-integrity findings.
 - 119 unit tests, 14/14 Playwright (desktop + mobile), verify green. Cost R$0.
