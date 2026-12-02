@@ -4,7 +4,9 @@ Update 2026-12-02 (later): with the new token, Claude created the separate proje
 of commit `767a1ee` → **READY** at https://livesplit-demo-ki2rvjpdm-awua-d51709b5.vercel.app (free vercel.app domain;
 Vercel marked this first deploy as `production`). The project has **Vercel Authentication** on (default): every route
 redirects (302) to Vercel login, so only the owner's logged-in browser can open it. Automated tests against the URL were
-NOT run: creating a "Protection Bypass for Automation" secret needs the owner's explicit OK (denied by policy without it).
+run after the owner authorised a "Protection Bypass for Automation" secret (never committed; pass it as
+`VERCEL_AUTOMATION_BYPASS_SECRET` with `E2E_BASE_URL=<url> E2E_PUBLIC_DEMO=1 npx playwright test --trace off`):
+10 passed, 4 intentionally skipped; no console errors on desktop or mobile.
 
 Earlier status: **BLOCKED_BY_DEPLOYMENT_ACCESS**. The Vercel API is reachable from the build session and
 accepts the saved token for reading, but the account/token is **limited** (`limited: true`): creating a project,

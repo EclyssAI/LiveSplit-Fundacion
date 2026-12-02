@@ -18,10 +18,12 @@ Commercial launch NOT authorised. Not validated with real sellers or real files.
 | V6 | Codex: account login exists (`codex login`, device auth) but needs the owner live; recommended to run on owner's computer; frontend by Claude stand-in, no Codex participation claimed | handoffs/CODEX_HANDOFF.md |
 | V7 | Brand: ShowSplit recommended (owner decides; not legal clearance; no rebrand applied) | BRAND_SHORTLIST.md |
 
-## Launch sprint (2026-12-02) — status DEMO_DEPLOYED_READY_FOR_INSPECTION (owner login only; URL tests pending)
+## Launch sprint (2026-12-02) — status DEMO_DEPLOYED_READY_FOR_INSPECTION (owner login only; URL tests passed)
 - Deployed `767a1ee` to new Vercel project `livesplit-demo`: READY at livesplit-demo-ki2rvjpdm-awua-d51709b5.vercel.app,
-  protected by Vercel Authentication (302 to login). Playwright on the URL pending owner decision (bypass secret or
-  protection off). See docs/DEPLOY.md.
+  protected by Vercel Authentication (302 to login). Owner authorised an automation bypass secret (kept out of the repo):
+  existing Playwright suite on the URL → 10 passed, 4 intentionally skipped (uploads off / list closed), desktop + mobile;
+  no console errors/warnings on 6 routes; /api/metrics 404, /api/interest 503 (closed). Screenshots in
+  docs/audit/screenshots/{desktop,mobile}-*.png are from the deployed URL. See docs/DEPLOY.md.
 - Scope frozen. Added only a public demo mode (env `NEXT_PUBLIC_LIVESPLIT_PUBLIC_DEMO=1`): synthetic samples only,
   uploads off, compatibility notice; CTAs "Try the live demo" + "Get early access — $9.99/month" (planned, no charge).
 - Early-access collection: minimal 5 fields, honeypot/rate limit/same-origin, deletion endpoint, privacy note —

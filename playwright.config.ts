@@ -16,6 +16,10 @@ export default defineConfig({
   use: {
     // E2E_BASE_URL=https://<deployment> runs the same suite against a deployed URL (no local server).
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
+    // Protected Vercel deployments: pass the project's automation bypass secret via env (never committed).
+    extraHTTPHeaders: process.env.VERCEL_AUTOMATION_BYPASS_SECRET
+      ? { "x-vercel-protection-bypass": process.env.VERCEL_AUTOMATION_BYPASS_SECRET, "x-vercel-set-bypass-cookie": "true" }
+      : undefined,
     trace: "off",
     screenshot: "off",
     video: "off",
