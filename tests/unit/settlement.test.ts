@@ -450,7 +450,7 @@ describe("re-audit V2 tech MJ-1/MJ-2", () => {
     let st = statementsFor(ws, computeLedger(ws), id);
     expect(st.draft.entries.map((e) => e.kind)).toEqual(["refund"]);
     expect(st.draft.periodEnd).not.toBeNull();
-    ws = closeConsignorStatement(ws, id, st.draft.periodEnd!, { now: "2026-12-01T00:00:00Z" });
+    ws = closeConsignorStatement(ws, id, st.draft.periodEnd!, { now: `${st.draft.periodEnd}T12:00:00Z` });
     st = statementsFor(ws, computeLedger(ws), id);
     expect(st.draft.entries).toEqual([]);
     expect(st.closed.every((s) => s.pendingCorrection === 0)).toBe(true);

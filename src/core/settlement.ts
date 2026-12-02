@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "./types";
 /**
  * Settlement lifecycle (docs/SETTLEMENT_RULES.md).
  *
@@ -251,7 +252,7 @@ function blockersFor(ledger: Ledger, consignor: Consignor, lineIds: Set<string>)
         ...base,
         code: "refund_allocation",
         acknowledgeable: true,
-        message: `Order ${r.line.orderId} has several items and a refund; LiveSplit applies the refund to the first item. Confirm that's right for "${r.line.title}".`,
+        message: `Order ${r.line.orderId} has several items and a refund; ${PRODUCT_NAME} applies the refund to the first item. Confirm that's right for "${r.line.title}".`,
       });
     }
   }

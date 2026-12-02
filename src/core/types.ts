@@ -7,6 +7,9 @@ import type { Bps, Cents } from "./money";
 
 export type { Bps, Cents };
 
+/** Product name used in generated documents (single source; src/lib/brand.ts re-exports it). */
+export const PRODUCT_NAME = "ShowSplit";
+
 /** Canonical fields the engine understands. Source CSV headers are mapped onto these. */
 export const CANONICAL_FIELDS = [
   "orderId",

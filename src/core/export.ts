@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "./types";
 import type { PDFFont, PDFPage } from "pdf-lib";
 import { bpsToPercentString, centsToDecimalString, formatMoney } from "./money";
 import type { ConsignorResult, Ledger, SettlementEntry, SplitBase } from "./types";
@@ -119,7 +120,7 @@ export async function statementToPdf(
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   doc.setTitle(pdfSafe(`Ledger (all weeks) - ${cr.consignor.name}`));
-  doc.setProducer("LiveSplit prototype");
+  doc.setProducer(`${PRODUCT_NAME} prototype`);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const ink = rgb(0.07, 0.09, 0.1);
@@ -142,7 +143,7 @@ export async function statementToPdf(
     return t === pdfSafe(s) ? t : `${t}...`;
   };
 
-  text("LIVESPLIT", left, 9, bold, accent);
+  text(PRODUCT_NAME.toUpperCase(), left, 9, bold, accent);
   textRight(`Generated ${meta.generatedAt}`, right, 9, font, muted);
   y -= 28;
   text(`Ledger (all weeks) - not a statement`, left, 20, bold);
@@ -235,9 +236,9 @@ export async function statementToPdf(
     y = 740;
   }
   const notes = [
-    "Calculated by LiveSplit from the seller's Whatnot sales report; each line is tied to its Whatnot Order ID. Amounts are",
-    "based on the data provided and the split rule above. Not accounting, tax or legal advice. LiveSplit does not move money.",
-    "LiveSplit is an independent tool, not affiliated with, endorsed by or sponsored by Whatnot, Inc.",
+    `Calculated by ${PRODUCT_NAME} from the seller's Whatnot sales report; each line is tied to its Whatnot Order ID. Amounts are`,
+    `based on the data provided and the split rule above. Not accounting, tax or legal advice. ${PRODUCT_NAME} does not move money.`,
+    `${PRODUCT_NAME} is an independent tool, not affiliated with, endorsed by or sponsored by Whatnot, Inc.`,
   ];
   for (const l of notes) {
     text(l, left, 7.5, font, muted);
@@ -321,7 +322,7 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
   const { PDFDocument, StandardFonts, rgb } = await import("pdf-lib");
   const doc = await PDFDocument.create();
   doc.setTitle(pdfSafe(`Statement ${v.number} - ${v.consignorName}`));
-  doc.setProducer("LiveSplit prototype");
+  doc.setProducer(`${PRODUCT_NAME} prototype`);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const ink = rgb(0.07, 0.09, 0.1);
@@ -349,7 +350,7 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
     return t === full ? t : `${t}...`;
   };
 
-  text("LiveSplit", left, 10, bold, muted);
+  text(`${PRODUCT_NAME}`, left, 10, bold, muted);
   textRight(`Generated ${meta.generatedAt}`, right, 8.5, font, muted);
   y -= 26;
   text(`Statement #${v.number} - ${v.consignorName}`, left, 18, bold);
@@ -439,7 +440,7 @@ export async function statementViewToPdf(v: StatementView, meta: { sellerName: s
   for (const l of [
     "Each line is tied to its Whatnot Order ID. Refunds use the split rule of the original sale. Closed statements are never",
     "recalculated: later changes appear as linked corrections on the next statement. Not accounting, tax or legal advice.",
-    "LiveSplit does not move money. Independent tool, not affiliated with, endorsed by or sponsored by Whatnot, Inc.",
+    `${PRODUCT_NAME} does not move money. Independent tool, not affiliated with, endorsed by or sponsored by Whatnot, Inc.`,
   ]) {
     text(l, left, 7.5, font, muted);
     y -= 10;

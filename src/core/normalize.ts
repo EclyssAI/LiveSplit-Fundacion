@@ -1,3 +1,4 @@
+import { PRODUCT_NAME } from "./types";
 import { parseMoney, type Cents } from "./money";
 import { FIELD_LABELS } from "./mapping";
 import type { Adjustment, AdjustmentKind, CanonicalField, ColumnMapping, Issue, LineStatus, SaleLine } from "./types";
@@ -342,7 +343,7 @@ export function normalizeRows(input: NormalizeInput): NormalizeOutput {
     issues.push({
       code: "currency_unsupported",
       severity: "warning",
-      message: `${v.rows} row${v.rows === 1 ? "" : "s"} in ${currency} ${v.rows === 1 ? "was" : "were"} set aside and not added to any total. LiveSplit only sums USD; amounts in different currencies are never mixed.`,
+      message: `${v.rows} row${v.rows === 1 ? "" : "s"} in ${currency} ${v.rows === 1 ? "was" : "were"} set aside and not added to any total. ${PRODUCT_NAME} only sums USD; amounts in different currencies are never mixed.`,
     });
   }
 
