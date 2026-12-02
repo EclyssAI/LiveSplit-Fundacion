@@ -6,7 +6,7 @@ export type ButtonVariant = "primary" | "secondary" | "quiet" | "destructive";
 export type ButtonSize = "md" | "sm";
 
 const base =
-  "touch-target inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm type-label text-base transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] disabled:opacity-50 aria-disabled:opacity-50 select-none";
+  "touch-target inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-sm type-label text-base transition-colors duration-[var(--motion-fast)] ease-[var(--ease-out)] disabled:opacity-50 aria-disabled:opacity-50 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-solid focus-visible:outline-ink";
 
 const variants: Record<ButtonVariant, string> = {
   primary: "bg-ink text-surface hover:bg-ink-hover",

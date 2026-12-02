@@ -13,7 +13,7 @@ const FAQ: { id?: string; q: string; a: string }[] = [
   },
   {
     q: "Which files work?",
-    a: "The weekly orders report CSV from Whatnot Seller Hub. Other spreadsheets saved as CSV work too: we detect common column names and you can match the rest by hand on each import. Excel files need to be exported as CSV first.",
+    a: "It's built for the Weekly Orders Report CSV from Whatnot Seller Hub (and spreadsheets saved as CSV). Compatibility with real Whatnot files is still being validated, so this public demo runs on synthetic sample files only and uploading your own file is turned off.",
   },
   {
     q: "What does “Estimated” mean?",
@@ -33,7 +33,7 @@ const FAQ: { id?: string; q: string; a: string }[] = [
   },
   {
     q: "Does it work on my phone?",
-    a: "Yes for reviewing results and statements. Uploading works wherever your browser can pick a file.",
+    a: "Yes. The demo, weekly close, statements and exports all work on a phone. Uploading your own files is turned off in this public demo.",
   },
 ];
 

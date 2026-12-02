@@ -26,7 +26,7 @@ with Whatnot, Inc." Reference frames: `docs/audit/screenshots/v2b-mobile-landing
 | 0–2 | Landing hero: "One Whatnot report in. Every consignor statement out." | "Monday. Every consignor waiting." | "Monday. Every consignor wants their statement." |
 | 2–4 | Tap **Try the live demo** | "Sample data, no account" | "This is the live demo, with sample data." |
 | 4–9 | Overview → **This week** panel: consignors with statements ready | "This week, at a glance" | "This week's panel shows who's ready." |
-| 9–14 | Tap **Close all ready statements through Sun, Nov 15** → closed state | "Close the week. One tap." | "One tap closes every ready statement through Sunday." |
+| 9–14 | Tap **Close all ready statements through Sun, Nov 22** → closed state | "Close the week. One tap." | "One tap closes every ready statement through Sunday." |
 | 14–20 | Open Marcus R. (sample) statement: opening → closing balance | "Every consignor. One statement." | "And each consignor gets a statement with a running balance." |
 | 20–22 | End card | "Try the live demo" | "Try the live demo." |
 
@@ -161,7 +161,7 @@ Funnel per `src`: `landing_view` → `cta_demo_click` → `demo_started` → `st
 ## 7. Owner approval checklist (before anything is posted)
 - [ ] Public demo URL live; synthetic data only; uploads off; notice "Compatibility with real Whatnot files is still being validated" visible
 - [ ] Early-access form stays closed (or storage approved and opened); no asset links to a form
-- [ ] Every clip recorded from the live demo; numbers match screen ($842.73, −$39.28 SYN-41013, −$842.73, $1,209.81, "Sun, Nov 15")
+- [ ] Every clip recorded from the live demo; numbers match screen ($842.73, −$39.28 SYN-41013, −$842.73, $1,209.81, "Sun, Nov 22")
 - [ ] "Sample data" tag on every video; no real seller, buyer or consignor data visible
 - [ ] Disclaimer "Independent tool, not affiliated with Whatnot, Inc." in captions/bios; no Whatnot logo or UI
 - [ ] No testimonials, user counts, time-saved or money claims ("save money", "earn more"), "official", "automatic payouts"

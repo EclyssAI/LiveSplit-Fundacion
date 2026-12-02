@@ -7,6 +7,8 @@ import { BRAND_DESCRIPTOR, BRAND_NAME, META_TITLE } from "@/lib/brand";
 const OG_IMAGE = { url: "/brand/og.png", width: 1200, height: 630, alt: `${BRAND_NAME}: ${BRAND_DESCRIPTOR}` };
 
 export const metadata: Metadata = {
+  // Absolute URLs for og:image/twitter:image (audit: they pointed at the old alias).
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://showsplit-demo.vercel.app"),
   title: META_TITLE,
   description: BRAND_DESCRIPTOR,
   applicationName: BRAND_NAME,
