@@ -87,3 +87,14 @@ None. No secrets, no data collection, no charge, no broken core flow.
 8. Problema 4: o foco de teclado no botão "Try the live demo" fica praticamente invisível (acessibilidade).
 9. O LAUNCH_PACK cita "Sun, Nov 15" e "Export PDF", mas o demo mostra "Sun, Nov 22" e "Statement #2 PDF"; ajustar antes de gravar.
 10. Antes de divulgar: confirmar plano Vercel/medição de eventos e publicar contato do responsável em Privacy/Terms. Nada crítico.
+
+## Remediation (Product Lead, 2026-12-02) — deployed b89b262
+| Major | Status |
+|---|---|
+| 1 og/twitter image on old alias | Fixed: `metadataBase` → https://showsplit-demo.vercel.app (verified in live HTML) |
+| 2 old alias public | Fixed: livesplit-demo aliases deleted and project domain switched; livesplit-demo.vercel.app → 404 |
+| 3 FAQ contradicted demo notice | Fixed: FAQ states uploads are off and compatibility is being validated (verified live) |
+| 4 invisible focus ring on primary CTA | Fixed: explicit ink focus outline on Button |
+| 5 launch pack text vs live UI | Fixed: "Sun, Nov 22", "Statement #2 PDF" |
+| 6 funnel measurement | Vercel Web Analytics script live (200); funnel events sent as custom events (available on Pro; re-check if the trial lapses to Hobby). /api/events still stores nothing by design |
+Minors: see list above; not addressed in this pass.
