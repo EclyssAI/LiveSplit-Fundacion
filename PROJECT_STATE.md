@@ -18,6 +18,13 @@ Commercial launch NOT authorised. Not validated with real sellers or real files.
 | V6 | Codex: account login exists (`codex login`, device auth) but needs the owner live; recommended to run on owner's computer; frontend by Claude stand-in, no Codex participation claimed | handoffs/CODEX_HANDOFF.md |
 | V7 | Brand: ShowSplit recommended (owner decides; not legal clearance; no rebrand applied) | BRAND_SHORTLIST.md |
 
+## Public launch (2026-12-02) — demo PUBLIC at https://showsplit-demo.vercel.app
+- Owner activated the Vercel Pro trial and asked for a public demo + brand. Brand: **ShowSplit** (docs/brand/BRAND_KIT.md;
+  not legal clearance; showsplit.com is taken). Logo/OG/favicon, /privacy, /terms, trust facts applied.
+- Production deploy of 3337029 (project renamed showsplit-demo); Vercel Authentication OFF (public).
+  E2E on the public URL: 10 passed, 4 intentionally skipped. Cookie-less Vercel Web Analytics + funnel events on.
+- Early-access list still CLOSED (needs Neon approval). Launch pack updated with the real URL and name.
+
 ## Launch sprint (2026-12-02) — status DEMO_DEPLOYED_READY_FOR_INSPECTION (owner login only; URL tests passed)
 - Deployed `767a1ee` to new Vercel project `livesplit-demo`: READY at livesplit-demo-ki2rvjpdm-awua-d51709b5.vercel.app,
   protected by Vercel Authentication (302 to login). Owner authorised an automation bypass secret (kept out of the repo):

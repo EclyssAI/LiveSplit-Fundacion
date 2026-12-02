@@ -1,4 +1,4 @@
-# LAUNCH PACK: LiveSplit (working name, no rebrand)
+# LAUNCH PACK: ShowSplit (working name, no rebrand)
 
 > Launch Content agent · 2026-12-02 · Drafted with `marketing:draft-content`, checked with `marketing:brand-review`.
 > Reuses POSITIONING, CONTENT_SCRIPTS, MARKETING_PLAYBOOK, ORGANIC_LAUNCH_PLAN, REAL_DATA_ACQUISITION, BRAND_SHORTLIST §3–4.
@@ -10,12 +10,12 @@ Secondary: "Get early access — $9.99/month" (planned price, pre-launch, nothin
 CLOSED** until the owner approves storage: no asset links to a signup form; interest goes to a reply/DM the owner handles.
 Lead line: **"One Whatnot report in. Every consignor statement out."** Footer where relevant:
 *Independent tool, not affiliated with Whatnot, Inc. Sample data. Not accounting or tax advice.*
-`DEMO_URL` = the public demo URL; every link carries `?src=<channel>` (table in §5).
+https://showsplit-demo.vercel.app = the public demo URL; every link carries `?src=<channel>` (table in §5).
 
 ## 1. Demo video scripts (9:16, screen recording of the public demo, corner tag "Sample data" throughout)
 Rules: record only the live public demo (synthetic workspace). Check every label and number against the screen before
 recording; if the UI differs, the UI wins. On-screen text ≤ 7 words, ≥ 1.5 s. VO optional (owner's voice, captions on).
-End card (2 s, all videos): **"Try the live demo"** · LiveSplit · small: "Sample data. Independent tool, not affiliated
+End card (2 s, all videos): **"Try the live demo"** · ShowSplit · small: "Sample data. Independent tool, not affiliated
 with Whatnot, Inc." Reference frames: `docs/audit/screenshots/v2b-mobile-landing-teaser.png`,
 `v2b-*-overview-this-week.png`, `v2b-*-overview-batch-closed.png`, `v2-*-loop-marcus.png`, `v2b-*-statement-history.png`,
 `v2-*-rule-history.png`, `v2-*-draft-blocked.png`, `v2-*-closed-partial.png`.
@@ -51,42 +51,42 @@ with Whatnot, Inc." Reference frames: `docs/audit/screenshots/v2b-mobile-landing
 | 15–18 | Helper text **"Unknown is not $0"** and the **Set $0** button | "Unknown is not $0" | "Unknown isn't zero. You decide, then it can close." |
 | 18–20 | End card | "Try the live demo" | — |
 
-Captions (all three): "[hook]. I'm building this; it's a prototype with sample data. Try the live demo: DEMO_URL?src=<ch>.
+Captions (all three): "[hook]. I'm building this; it's a prototype with sample data. Try the live demo: https://showsplit-demo.vercel.app?src=<ch>.
 Independent tool, not affiliated with Whatnot, Inc." Hashtags (max 4): #whatnotseller #consignment #sportscards #cardshop.
 
 ## 2. Five short posts (X / Threads / LinkedIn; owner may trim for X's limit)
 **P1. Problem → batch close (V1 clip or `v2b-desktop-overview-batch-closed.png`)**
 > Your Whatnot weekly report has every sale. It doesn't have a consignor column.
-> I'm building LiveSplit: one Whatnot report in, every consignor statement out. In the demo, "This week" shows who's
+> I'm building ShowSplit: one Whatnot report in, every consignor statement out. In the demo, "This week" shows who's
 > ready, and one button closes every ready statement through Sunday.
-> Sample data only. Try the live demo: DEMO_URL?src=x
+> Sample data only. Try the live demo: https://showsplit-demo.vercel.app?src=x
 > Independent tool, not affiliated with Whatnot, Inc.
 
 **P2. Late refund (V2 clip or `v2-desktop-loop-marcus.png`)**
 > A card gets refunded after you've already paid the consignor. Where does that go?
 > In the demo's sample statement #2: opening $842.73 carried from #1, late refund −$39.28 linked to order SYN-41013,
 > payment recorded −$842.73, closing $1,209.81. The paid week isn't reopened.
-> Try the live demo (sample data): DEMO_URL?src=threads
+> Try the live demo (sample data): https://showsplit-demo.vercel.app?src=threads
 
 **P3. Split changes (V3 first half or `v2-desktop-rule-history.png`)**
 > "We changed my split last month. Did that change what you already paid me?"
-> In LiveSplit a split change is a new dated version. Closed statements never change; later changes show up as
+> In ShowSplit a split change is a new dated version. Closed statements never change; later changes show up as
 > corrections on the next statement.
-> I'm building this, prototype with sample data: DEMO_URL?src=x
+> I'm building this, prototype with sample data: https://showsplit-demo.vercel.app?src=x
 
 **P4. Unknown cost (V3 second half or `v2-desktop-draft-blocked.png`)**
 > A blank cost cell is not $0. Treating it like $0 quietly changes a consignor's payout.
 > So the demo marks that statement NOT FINAL until you enter the cost or deliberately click "Set $0".
-> Try the live demo: DEMO_URL?src=threads · Independent tool, not affiliated with Whatnot, Inc.
+> Try the live demo: https://showsplit-demo.vercel.app?src=threads · Independent tool, not affiliated with Whatnot, Inc.
 
 **P5. LinkedIn maker note (`v2b-desktop-overview-this-week.png`)**
 > I'm building a small tool for Whatnot sellers who sell on consignment.
 > The weekly job: take the Weekly Orders Report, work out each consignor's share, handle refunds that arrive a week
 > late, and send a statement that matches what was paid.
-> LiveSplit does that from one report: a statement per consignor, opening and closing balances, every line tied to an
+> ShowSplit does that from one report: a statement per consignor, opening and closing balances, every line tied to an
 > Order ID, exports to PDF/CSV. It's pre-launch. The public demo runs on synthetic data, and compatibility with real
 > Whatnot files is still being validated, so uploads are off.
-> Planned price: $9.99/month; nothing is charged now. Try the live demo: DEMO_URL?src=linkedin
+> Planned price: $9.99/month; nothing is charged now. Try the live demo: https://showsplit-demo.vercel.app?src=linkedin
 > If you pay consignors and want to help test with a real (anonymised) week, reply or message me.
 > Independent tool, not affiliated with Whatnot, Inc. Not accounting or tax advice.
 
@@ -99,16 +99,16 @@ for files in the thread.
 > I've seen three approaches: deduct it from the next payout, ask for money back, or absorb it. The part that seems to
 > cause arguments is the statement: the consignor sees a smaller number with no explanation.
 > What works for you? Do you write your split as % of sale price or % after Whatnot fees?
-> Disclosure: I'm the maker of LiveSplit, a pre-launch tool (not affiliated with Whatnot, Inc.) that builds consignor
+> Disclosure: I'm the maker of ShowSplit, a pre-launch tool (not affiliated with Whatnot, Inc.) that builds consignor
 > statements from the Weekly Orders Report, carrying late refunds to the next statement. The demo uses sample data
-> only; real-file support is still being validated. [If mods allow links:] DEMO_URL?src=reddit_<sub>
+> only; real-file support is still being validated. [If mods allow links:] https://showsplit-demo.vercel.app?src=reddit_<sub>
 > Honest feedback welcome, including "I'd never use this".
 
 ## 4. Volunteer message (one anonymised Weekly Orders Report; 1:1 only)
 Use only with sellers the owner already knows, or people who publicly opted in (e.g. replied "happy to help").
 **No public form, no cold DMs, one follow-up at most.** The owner handles every reply personally; steps in
 REAL_DATA_ACQUISITION §3–5 (export, anonymise, consent "I agree", local storage outside the repo, delete within 14 days).
-> Hi, I'm a solo maker building LiveSplit, a pre-launch tool (not affiliated with Whatnot) that turns a Weekly Orders
+> Hi, I'm a solo maker building ShowSplit, a pre-launch tool (not affiliated with Whatnot) that turns a Weekly Orders
 > Report into consignor statements. I've only tested it on sample files. Could you share one week's report, anonymized
 > with my short guide? In return: free early access, plus statements for your consignors from that file. I never ask for
 > passwords, API tokens or bank info. I open the file only on my own computer to test the tool, delete it within 14 days
