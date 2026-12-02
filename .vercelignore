@@ -1,0 +1,9 @@
+docs
+tests
+fixtures
+scripts
+.data
+test-results
+playwright-report
+*.md
+!README.md
