@@ -1,4 +1,5 @@
 "use client";
+import { track as vercelTrack } from "@vercel/analytics";
 import type { EventName, EventRequest } from "@/contracts/api";
 
 const KEY = "livesplit.sid";
@@ -39,6 +40,13 @@ export function getSource(): string {
 export function track(name: EventName, props?: EventRequest["props"]): void {
   if (typeof window === "undefined") return;
   const withSrc = { ...(props ?? {}), src: getSource() };
+  // Funnel events also go to Vercel Web Analytics (cookie-less; no-op outside Vercel) so the public demo is measurable
+  // without a database. Same anonymous props, no personal data.
+  try {
+    vercelTrack(name, withSrc);
+  } catch {
+    /* analytics must never break the app */
+  }
   const body = JSON.stringify({ name, sessionId: sessionId(), props: withSrc } satisfies EventRequest);
   try {
     if (navigator.sendBeacon?.(new URL("/api/events", location.origin), new Blob([body], { type: "application/json" }))) return;
