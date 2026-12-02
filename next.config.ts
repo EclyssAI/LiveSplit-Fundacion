@@ -28,6 +28,8 @@ const securityHeaders = [
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
+  // db/schema.sql is read at runtime by src/server/db.ts (lazy migration); ship it with the server functions.
+  outputFileTracingIncludes: { "/api/**": ["./db/schema.sql"], "/account": ["./db/schema.sql"] },
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

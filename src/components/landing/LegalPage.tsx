@@ -7,10 +7,10 @@ import { WRAP } from "./styles";
 
 export const LEGAL_EFFECTIVE_DATE = "December 2, 2026";
 export const LEGAL_CONTACT =
-  "Questions or deletion requests: contact details will be published here before the early-access list opens.";
+  "Questions, refunds or deletion requests: contact details will be published here before the early-access list or subscriptions open.";
 
 /** Static trust page (/privacy, /terms): Graded typography, 640px prose column, landing nav and footer. */
-export function LegalPage({ title, children }: { title: string; children: ReactNode }) {
+export function LegalPage({ title, children, showUpdated = true }: { title: string; children: ReactNode; showUpdated?: boolean }) {
   return (
     <div className="flex min-h-dvh flex-col">
       <header className="border-b border-line">
@@ -31,9 +31,11 @@ export function LegalPage({ title, children }: { title: string; children: ReactN
         <article className={`${WRAP} py-12 lg:py-16`}>
           <div className="max-w-[640px]">
             <h1 className="type-display text-[clamp(2rem,1.4rem+2.6vw,3rem)] leading-[1.04]">{title}</h1>
-            <p className="mt-3 text-sm text-ink-3">
-              Last updated: <time dateTime="2026-12-02">{LEGAL_EFFECTIVE_DATE}</time>
-            </p>
+            {showUpdated ? (
+              <p className="mt-3 text-sm text-ink-3">
+                Last updated: <time dateTime="2026-12-02">{LEGAL_EFFECTIVE_DATE}</time>
+              </p>
+            ) : null}
             <div className="mt-10 space-y-6 text-base text-ink-2 [&_h2]:type-heading [&_h2]:text-lg [&_h2]:text-ink [&_strong]:font-[650] [&_strong]:text-ink">
               {children}
             </div>

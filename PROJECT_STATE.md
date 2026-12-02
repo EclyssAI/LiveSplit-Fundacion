@@ -1,7 +1,7 @@
 # PROJECT_STATE — LiveSplit (working name)
 
 > Compact shared memory for Claude, Codex and subagents. Update in place; keep < 150 lines.
-> Last update: 2026-11-30 (session 1)
+> Last update: 2026-12-02 (billing mission)
 
 ## Current objective (V2, 2026-12-01)
 Turn the prototype into a financially reliable base and reach `TECHNICALLY_READY_FOR_REAL_DATA_VALIDATION`.
@@ -17,6 +17,15 @@ Commercial launch NOT authorised. Not validated with real sellers or real files.
 | V5 | Unknown cost ≠ $0; close blocked until resolved; estimated fees require explicit acknowledgement recorded on the statement | SETTLEMENT_RULES.md |
 | V6 | Codex: account login exists (`codex login`, device auth) but needs the owner live; recommended to run on owner's computer; frontend by Claude stand-in, no Codex participation claimed | handoffs/CODEX_HANDOFF.md |
 | V7 | Brand: ShowSplit recommended (owner decides; not legal clearance; no rebrand applied) | BRAND_SHORTLIST.md |
+
+## Billing (2026-12-02) — status BILLING_TEST_READY — LIVE_PAYMENTS_DISABLED
+- ShowSplit Pro US$9.99/mo: Stripe Checkout (hosted) + Billing + Portal, no Connect. Test product `prod_Vjp7cmuEp3LeUy`,
+  price `price_1UiLTVCt7FlZVwLufyznd0jd`. Accounts (email+scrypt, session cookie) + Neon (PGlite in tests). Access only from
+  verified, idempotent, out-of-order-safe webhooks. Full policy, env vars, owner setup and go-live gate: docs/billing/BILLING.md.
+- Flags default OFF in production (`ACCOUNTS_ENABLED`, `CHECKOUT_ENABLED`); live keys refused unless `LIVE_PAYMENTS_ENABLED=1`.
+- Tests: 137 unit (18 billing) + 16 e2e green; real Stripe test-mode run with test clock passed (renewal, past_due, cancel, decline).
+- Blockers to sell: Neon + webhook not configured by owner; Stripe live activation; accountant; Vercel paid plan; real contact
+  in legal pages; real Whatnot file compatibility; owner authorisation.
 
 ## Public launch (2026-12-02) — demo PUBLIC at https://showsplit-demo.vercel.app
 - Owner activated the Vercel Pro trial and asked for a public demo + brand. Brand: **ShowSplit** (docs/brand/BRAND_KIT.md;

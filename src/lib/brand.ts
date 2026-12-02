@@ -38,3 +38,5 @@ export const PRICE_NOTE = "Planned price. Pre-launch: nothing is charged now, no
 export const EARLY_ACCESS_NOTE = INTEREST_OPEN
   ? "$9.99/month is the planned price. Nothing is charged now."
   : "$9.99/month is the planned price. Nothing is charged, and the early-access list is closed for now.";
+/** Shows the "Log in" link to /account. Server-side ACCOUNTS_ENABLED=1 is still required for accounts to work. */
+export const ACCOUNTS_LINK = process.env.NEXT_PUBLIC_LIVESPLIT_ACCOUNTS_ENABLED === "1";

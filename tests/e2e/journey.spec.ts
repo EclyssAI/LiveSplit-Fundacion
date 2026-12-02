@@ -550,3 +550,17 @@ test("screenshots for the audit", async ({ page }, info) => {
   await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
   await shot("app-settings");
 });
+
+test("billing stays off by default: /account is closed, APIs refuse, demo needs no login", async ({ page, request }) => {
+  await page.goto("/account");
+  await expect(page.getByTestId("accounts-closed")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Log in" })).toHaveCount(0);
+  const checkout = await request.post("/api/billing/checkout", { data: {} });
+  expect(checkout.status()).toBe(503);
+  const hook = await request.post("/api/stripe/webhook", { data: "{}", headers: { "stripe-signature": "t=1,v1=x" } });
+  expect(hook.status()).toBe(503);
+  const ws = await request.get("/api/workspace");
+  expect(ws.status()).toBe(503);
+  await page.goto("/app");
+  await expect(page).toHaveURL(/\/app/);
+});

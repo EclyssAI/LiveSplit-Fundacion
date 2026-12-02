@@ -229,6 +229,20 @@ export function previewCommit(preview: ImportPreview, mapping: ColumnMapping): R
   }
 }
 
+/** Account sync (ShowSplit Pro): read the local workspace / adopt one loaded from the account (already validated server-side). */
+export function currentWorkspace(): Workspace {
+  ensureLoaded();
+  return snapshot.workspace;
+}
+export function replaceWorkspace(ws: Workspace): void {
+  try {
+    localStorage.removeItem(DEMO_FLAG);
+  } catch {
+    /* ignore */
+  }
+  setWorkspace(ws, { isDemo: false });
+}
+
 export const SHOP_NAME_KEY = "livesplit.shopName";
 
 export function resetWorkspace(): void {

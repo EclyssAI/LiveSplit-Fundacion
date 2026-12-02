@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LEGAL_CONTACT, LegalPage, LegalSection } from "@/components/landing/LegalPage";
-import { BRAND_NAME } from "@/lib/brand";
+import { BRAND_NAME, PROPOSED_PRICE } from "@/lib/brand";
 
 export const metadata: Metadata = {
   title: `Terms of use — ${BRAND_NAME}`,
@@ -47,7 +47,32 @@ export default function TermsPage() {
           prototype.
         </p>
       </LegalSection>
-      <LegalSection title="8. Changes and contact">
+      <LegalSection title="8. ShowSplit Pro subscription (not on sale yet)">
+        <p>
+          {BRAND_NAME} Pro is not on sale today and nothing is charged. When it opens, these terms apply to it:
+        </p>
+        <p>
+          <strong>Price and billing.</strong> {PROPOSED_PRICE} per month in US dollars, charged through Stripe&apos;s hosted checkout.
+          We never see or store your full card number. Taxes, if any apply, will be shown at checkout.
+        </p>
+        <p>
+          <strong>Renewal.</strong> The subscription renews automatically every month on the same day until you cancel. If a renewal
+          payment fails, Stripe retries it and Pro access pauses until the payment goes through or you update your card.
+        </p>
+        <p>
+          <strong>Cancellation.</strong> Cancel anytime from &ldquo;Manage subscription&rdquo; on your account page. You keep Pro
+          access until the end of the month you already paid for; you won&apos;t be charged again.
+        </p>
+        <p>
+          <strong>Refunds.</strong> Partial months aren&apos;t refunded when you cancel. If you were charged by mistake or twice, contact
+          us within 30 days and we&apos;ll refund that charge in full. A refunded payment ends Pro access for that period.
+        </p>
+        <p>
+          <strong>Payment disputes.</strong> While a chargeback is open, Pro access is paused. It&apos;s restored if the dispute is
+          resolved in our favour. Your saved data is not deleted because of a dispute.
+        </p>
+      </LegalSection>
+      <LegalSection title="9. Changes and contact">
         <p>We&apos;ll update this page when the terms change.</p>
         <p>{LEGAL_CONTACT}</p>
       </LegalSection>

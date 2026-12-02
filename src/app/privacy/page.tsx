@@ -42,14 +42,29 @@ export default function PrivacyPage() {
       </LegalSection>
       <LegalSection title="Cookies">
         <p>
-          We don&apos;t set cookies for tracking or advertising. If we add a functional cookie later, we&apos;ll list it
-          here.
+          We don&apos;t set cookies for tracking or advertising. The only cookie is the functional sign-in cookie described
+          below, and only once accounts open.
         </p>
       </LegalSection>
       <LegalSection title="Early-access list">
         <p>
           The list is closed. We are not collecting emails. If it opens, this page will say what we collect and why
           before any form goes live.
+        </p>
+      </LegalSection>
+      <LegalSection title="Accounts and ShowSplit Pro (not open yet)">
+        <p>
+          Accounts aren&apos;t open yet. When they open, an account stores your email, a salted hash of your password (never the
+          password itself), a sign-in cookie, and, if you choose to save it, your workspace. That data lives in our database
+          provider, Neon (PostgreSQL), and only your signed-in account can read it.
+        </p>
+        <p>
+          The sign-in cookie (<code className="order-id text-sm">ss_session</code>) is functional: it keeps you logged in for up to 30
+          days and is removed when you log out.
+        </p>
+        <p>
+          Payments are handled by Stripe. Card details go directly to Stripe and never reach us. We keep only the Stripe customer and
+          subscription IDs, the subscription status and the renewal date, so we know whether Pro is active.
         </p>
       </LegalSection>
       <LegalSection title="Hosting">

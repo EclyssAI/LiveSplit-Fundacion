@@ -1,5 +1,5 @@
 import { Logo } from "@/components/ui/Logo";
-import { BRAND_STATUS } from "@/lib/brand";
+import { ACCOUNTS_LINK, BRAND_STATUS } from "@/lib/brand";
 import { DemoLink } from "./TrackedLinks";
 import { WRAP } from "./styles";
 
@@ -30,6 +30,14 @@ export function LandingNav() {
               </li>
             ))}
           </ul>
+          {ACCOUNTS_LINK ? (
+            <a
+              href="/account"
+              className="inline-flex h-10 items-center rounded-sm px-3 text-base text-ink-2 transition-colors duration-[var(--motion-fast)] hover:text-ink"
+            >
+              Log in
+            </a>
+          ) : null}
           <DemoLink location="nav" variant="secondary" size="sm">
             Try it with sample data
           </DemoLink>
