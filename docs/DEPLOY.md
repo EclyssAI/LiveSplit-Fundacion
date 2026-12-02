@@ -1,6 +1,12 @@
 # Deploy the public demo (owner steps)
 
-Status 2026-12-02: **BLOCKED_BY_DEPLOYMENT_ACCESS**. The Vercel API is reachable from the build session and
+Update 2026-12-02 (later): with the new token, Claude created the separate project `livesplit-demo` and a deployment
+of commit `767a1ee` → **READY** at https://livesplit-demo-ki2rvjpdm-awua-d51709b5.vercel.app (free vercel.app domain;
+Vercel marked this first deploy as `production`). The project has **Vercel Authentication** on (default): every route
+redirects (302) to Vercel login, so only the owner's logged-in browser can open it. Automated tests against the URL were
+NOT run: creating a "Protection Bypass for Automation" secret needs the owner's explicit OK (denied by policy without it).
+
+Earlier status: **BLOCKED_BY_DEPLOYMENT_ACCESS**. The Vercel API is reachable from the build session and
 accepts the saved token for reading, but the account/token is **limited** (`limited: true`): creating a project,
 uploading files and creating deployments all return `403 forbidden`. Nothing was deployed and no URL exists yet.
 
